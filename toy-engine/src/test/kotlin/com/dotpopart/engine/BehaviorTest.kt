@@ -245,6 +245,34 @@ class BehaviorTest {
     }
 
     /**
+     * AQUARIUM：3匹いても下の魚までエサが回り、円の端で振り返れずに止まったままにならない。
+     * 以前は上の魚が全部食べて一番下の魚は0回、端で300秒止まったままの魚もいた。
+     */
+    @Test
+    fun everyFishGetsFedAndKeepsSwimming() {
+        for (geo in listOf(g13, Geo.PHONE_3)) for (seed in 0 until 5) {
+            val inputs = Inputs()
+            val def = ToyCatalog["aquarium"]!!
+            val r = ToyRunner(def, geo, def.params(mapOf("fish" to 3f)), inputs, Random(seed))
+            val toy = r.toy as AquariumToy
+            val still = DoubleArray(3)
+            var last = toy.noses()
+            for (i in 0 until 1200) { // 120秒、8秒ごとに通知（15回）
+                if (i % 80 == 0) inputs.notifications++
+                r.advance(0.1)
+                val now = toy.noses()
+                for (k in 0 until 3) {
+                    still[k] = if (now[k] == last[k]) still[k] + 0.1 else 0.0
+                    assertTrue("n=${geo.n} seed=$seed fish=$k still=${still[k]}", still[k] < 15)
+                }
+                last = now
+            }
+            val meals = toy.meals()
+            assertTrue("n=${geo.n} seed=$seed meals=$meals", meals.all { it >= 3 } && meals.sum() >= 14)
+        }
+    }
+
+    /**
      * GLOBE：ゆっくり回して1周（約9.6fps）見ても、LED が2コマ以内に点いて戻る（または消えて戻る）ことがほとんどない。
      * 以前の点で拾う描き方では、Phone (3) で1周に約330回、(4a) Pro で約90回あった（島がもぞもぞ動いて見えた）。
      */

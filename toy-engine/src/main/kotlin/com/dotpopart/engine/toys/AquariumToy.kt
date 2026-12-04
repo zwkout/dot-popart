@@ -8,8 +8,14 @@ import kotlin.math.sin
 
 /** AQUARIUM：通知が来るとエサが落ちてくる水槽。 */
 class AquariumToy(ctx: ToyContext) : Toy(ctx) {
-    private class Fish(var x: Double, val y: Int, var dir: Int, val sp: Double, val v: Double, var happyUntil: Double = -1.0, var turnedAt: Double = -99.0)
-    private class Food(val x: Double, var y: Double, var rest: Double = 0.0)
+    /** [lo]〜[hi] は、鼻先を置けるマス（どちらかの向きで [canStand]）の範囲。 */
+    private class Fish(
+        var x: Double, val y: Int, var dir: Int, val sp: Double, val v: Double, val lo: Int, val hi: Int,
+        var happyUntil: Double = -1.0, var turnedAt: Double = -99.0, var ateAt: Double = -99.0, var meals: Int = 0,
+    )
+
+    /** [owner] はこのエサを取りに行く魚。null ならどの魚が取ってもよい。 */
+    private class Food(val x: Double, var y: Double, var owner: Fish? = null, var rest: Double = 0.0)
     private class Bubble(val x: Int, var y: Double)
 
     private val fish = ArrayList<Fish>()
@@ -21,6 +27,10 @@ class AquariumToy(ctx: ToyContext) : Toy(ctx) {
     /** 振り返った回数（テスト用）。 */
     internal var turns = 0
         private set
+
+    /** 魚ごとの、食べた回数と鼻先の位置（テスト用）。 */
+    internal fun meals(): List<Int> = fish.map { it.meals }
+    internal fun noses(): List<Double> = fish.map { it.x }
 
 
     private val sprite: FishSprite get() = if (geo.big) FishSprite.LARGE else FishSprite.SMALL
@@ -36,7 +46,9 @@ class AquariumToy(ctx: ToyContext) : Toy(ctx) {
         lanes.forEachIndexed { k, y ->
             val dir = if (k % 2 == 1) -1 else 1
             val sp = (0.1 + random.nextDouble() * 0.1) * (if (geo.big) 1.5 else 1.0)
-            fish.add(Fish(xs[k].toDouble(), y, dir, sp, FISH_BRIGHTNESS[k]))
+            val noses = (0 until n).filter { canStand(it, y, 1) || canStand(it, y, -1) }
+            val x0 = (0 until n).filter { canStand(it, y, dir) }.minBy { abs(it - xs[k]) }
+            fish.add(Fish(x0.toDouble(), y, dir, sp, FISH_BRIGHTNESS[k], noses.first(), noses.last()))
         }
         food.clear()
         bubbles.clear()
@@ -44,10 +56,18 @@ class AquariumToy(ctx: ToyContext) : Toy(ctx) {
         seenNotifications = inputs.notifications
     }
 
-    /** エサを落とす（通知1件ぶん）。 */
+    /**
+     * エサを落とす（通知1件ぶん）。上の魚が先に全部食べてしまわないよう、1粒ごとに
+     * いちばん長く食べていない魚に割り当て、その魚の届く範囲に落とす。
+     */
     override fun act() {
         val cnt = if (params.int("food") == 1) 3 else 1
-        for (k in 0 until cnt) food.add(Food((3 + rnd(n - 6)).toDouble(), 0.5 - k * 1.8))
+        for (k in 0 until cnt) {
+            val owner = fish.minBy { f -> f.ateAt + food.count { it.owner === f } * 1000.0 }
+            val lo = maxOf(owner.lo, 2)
+            val hi = minOf(owner.hi, n - 3)
+            food.add(Food((lo + rnd(hi - lo + 1)).toDouble(), 0.5 - k * 1.8, owner))
+        }
     }
 
     /** 決まった位置にエサを1粒落とす（テスト用）。 */
@@ -71,7 +91,12 @@ class AquariumToy(ctx: ToyContext) : Toy(ctx) {
         }
         val dt = 1.0 / stepsPerSecond
         for (f in food) {
-            if (f.y < 1 || geo.inside(jr(f.x), jr(f.y + 1))) f.y += 0.13 else f.rest += dt
+            // 端の列は円の上側が欠けているので、円の中に入るまでは止めずに落とす
+            val above = f.y < geo.c && !geo.inside(jr(f.x), jr(f.y))
+            if (f.y < 1 || above || geo.inside(jr(f.x), jr(f.y + 1))) f.y += 0.13 else f.rest += dt
+            // 割り当てた魚が取り逃したら、下の魚に回す
+            val o = f.owner
+            if (o != null && f.y > o.y + sp.half + 0.5) f.owner = null
         }
         food.removeAll { it.rest >= FOOD_REST_SEC }
 
@@ -81,6 +106,8 @@ class AquariumToy(ctx: ToyContext) : Toy(ctx) {
             var best = 99.0
             for (fd in food) {
                 if (fd.y > f.y + sp.half + 0.5 || fd.y < 0) continue
+                if (fd.owner != null && fd.owner !== f) continue
+                if (jr(fd.x) !in f.lo..f.hi) continue // 届かないエサを追って端で止まらない
                 val d = abs(fd.x - f.x)
                 if (d < best) {
                     best = d
@@ -98,7 +125,7 @@ class AquariumToy(ctx: ToyContext) : Toy(ctx) {
                 val ahead = (target.x - f.x) * f.dir
                 val nx = f.x + f.dir * 0.28
                 if (ahead > 0.3 || ahead < -1.2) {
-                    if (fits(jr(nx), f.y, f.dir)) {
+                    if (canStand(jr(nx), f.y, f.dir)) {
                         f.x = nx
                     } else if (ahead < -1.2 && time - f.turnedAt >= TURN_COOLDOWN_SEC && fits(rx - len * f.dir, f.y, -f.dir)) {
                         // 壁で前へ進めず追い越せないときは、反対へ向いてから追い越す
@@ -108,10 +135,12 @@ class AquariumToy(ctx: ToyContext) : Toy(ctx) {
                 if (abs(target.x - f.x) <= 1.2 && abs(target.y - f.y) <= sp.half + 0.2) {
                     food.remove(target)
                     f.happyUntil = time + HAPPY_SEC
+                    f.ateAt = time
+                    f.meals++
                 }
             } else {
                 val nx2 = f.x + f.dir * f.sp
-                if (!fits(jr(nx2 + f.dir), f.y, f.dir) || random.nextDouble() < 0.004) {
+                if (!canStand(jr(nx2 + f.dir), f.y, f.dir) || random.nextDouble() < 0.004) {
                     if (fits(rx - len * f.dir, f.y, -f.dir)) turn(f, rx - len * f.dir)
                 } else {
                     f.x = nx2
@@ -134,6 +163,14 @@ class AquariumToy(ctx: ToyContext) : Toy(ctx) {
     /** 鼻先を (x, y) に置いたとき、魚全体が円の中に収まるか。 */
     private fun fits(x: Int, y: Int, dir: Int): Boolean =
         sprite.cells.all { c -> geo.inside(x + c.dx * dir, y + c.dy) }
+
+    /**
+     * 鼻先を (x, y) に置けて、そこで向きを変えても円からはみ出さないか。
+     * 頭と尾の形が違うので、円の端では向きを変えるとはみ出すことがある。はみ出す所まで進むと、
+     * 振り返れずに端で止まってしまうので、魚はこれが成り立つ所だけを泳ぐ。
+     */
+    private fun canStand(x: Int, y: Int, dir: Int): Boolean =
+        fits(x, y, dir) && fits(x - sprite.len * dir, y, -dir)
 
     override fun draw(out: FloatArray) {
         val sp = sprite
