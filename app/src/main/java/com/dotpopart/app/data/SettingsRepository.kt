@@ -27,8 +27,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
 )
 
 /** 設定の保存と読み出し（DataStore）。サービスと画面が同じ Flow を購読する。 */
-class SettingsRepository(context: Context) {
-    private val store = context.applicationContext.dataStore
+class SettingsRepository internal constructor(private val store: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.applicationContext.dataStore)
 
     /** 読み出しに失敗したときは既定値を流す（サービスと画面を落とさない）。 */
     val settings: Flow<AppSettings> = store.data

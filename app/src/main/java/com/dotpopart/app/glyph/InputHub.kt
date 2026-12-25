@@ -125,17 +125,6 @@ class InputHub(context: Context) : SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    /** 画面が下を向いているか（背面の LED が上を向いている）。 */
-    fun screenDown(): Boolean = az < -7f
-
-    fun screenUp(): Boolean = az > -4f
-
-    /** 画面を上にして、ほぼ水平に置いている（システムが LED を消す状態）。 */
-    fun screenFlatUp(): Boolean = az > 8.5f
-
-    /** [screenFlatUp] から抜けたかの判定用（行ったり来たりしないよう、少し緩める）。 */
-    fun screenFlatUpLoose(): Boolean = az > 7f
-
     private companion object {
         const val SCREEN_UPWARD_TYPE = 65538
     }

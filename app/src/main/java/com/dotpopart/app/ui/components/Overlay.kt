@@ -63,21 +63,15 @@ fun SlideOverlay(
     var extent by remember { mutableFloatStateOf(1f) }
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
-    var dragging by remember { mutableStateOf(false) }
-
-    /**
-     * 指で動かしている間の位置。[progress] への反映は次のコマまで遅れるので、同じコマで続けて動かしても
-     * 前の分を取りこぼさないよう、手元で先に覚えておく。
-     */
-    val dragPos = remember { floatArrayOf(0f) }
+    val finger = remember { SlideDrag() }
     val moving by rememberUpdatedState(onMoving)
     LaunchedEffect(Unit) {
-        snapshotFlow { progress.isRunning || dragging }.collect { moving(it) }
+        snapshotFlow { progress.isRunning || finger.active }.collect { moving(it) }
     }
 
     LaunchedEffect(visible) {
         // 引いている途中で戻るボタンなどで閉じても、プレビューが止まったままにならないようにする
-        dragging = false
+        finger.cancel()
         if (visible) {
             present = true
             launch { scrim.animateTo(1f, tween(DotMotion.SCRIM_MS, easing = LinearEasing)) }
@@ -95,10 +89,7 @@ fun SlideOverlay(
 
     /** 指の移動（閉じる向きを正とした px）で動かす。 */
     fun drag(closingPx: Float) {
-        val from = if (dragging) dragPos[0] else progress.value
-        dragging = true
-        val p = (from - closingPx / extent).coerceIn(0f, 1f)
-        dragPos[0] = p
+        val p = finger.move(closingPx, extent, progress.value)
         scope.launch {
             progress.snapTo(p)
             scrim.snapTo(p)
@@ -107,9 +98,7 @@ fun SlideOverlay(
 
     /** 指を離したとき（閉じる向きを正とした速さ px/s）。 */
     fun settle(closingVelocity: Float) {
-        val at = if (dragging) dragPos[0] else progress.value
-        dragging = false
-        if (closingVelocity > FLING_PX_PER_SEC || (closingVelocity > -FLING_PX_PER_SEC && at < 0.6f)) {
+        if (finger.release(closingVelocity, progress.value)) {
             dismiss()
         } else {
             scope.launch {
@@ -141,14 +130,9 @@ fun SlideOverlay(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (progress.value < 1f) {
-                    settle(available.y)
-                    return available
-                }
-                // 引いてから開いた位置まで戻して離したときも、引いている状態を終える
-                // （終えないと、プレビューが全部止まったままになる）
-                dragging = false
-                return Velocity.Zero
+                if (!finger.takesFling(progress.value)) return Velocity.Zero
+                settle(available.y)
+                return available
             }
         }
     }
@@ -189,6 +173,3 @@ fun SlideOverlay(
         )
     }
 }
-
-/** これより速く払ったら、動かした量にかかわらず閉じる／戻す。 */
-private const val FLING_PX_PER_SEC = 1200f

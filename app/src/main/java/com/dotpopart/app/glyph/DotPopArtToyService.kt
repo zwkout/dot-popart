@@ -16,8 +16,6 @@ import android.os.VibratorManager
 import android.util.Log
 import com.dotpopart.app.DotPopArtApp
 import com.dotpopart.app.data.AppSettings
-import com.dotpopart.app.data.ButtonAction
-import com.dotpopart.app.data.Rotation
 import com.dotpopart.app.data.SettingsRepository
 import com.dotpopart.app.device.DeviceInfo
 import com.dotpopart.engine.Inputs
@@ -103,19 +101,25 @@ class DotPopArtToyService : Service() {
     private val inputs = Inputs()
     private var frame = FloatArray(0)
     private val toyLayer = LayerOut()
-    private var faceDown = false
-    private var faceSince = 0L
-    private var upSince = 0L
-    private var flatUp = false
-    private var flatSince = 0L
+    private val face = FaceWatch()
     private var wakeLock: PowerManager.WakeLock? = null
     private var wakeAt = 0L
     private var exempt = false
     private var exemptCheckedAt = 0L
     private var lastHaptic = 0L
-    private var pendingActive: String? = null
-    private var pendingAt = 0L
-    private var rotationWriteAt = 0L
+    private val picker = ToyPicker(object : ToyPicker.Actions {
+        override fun markRotationStart(wall: Long) {
+            scope.launch { repo.markRotationStart(wall) }
+        }
+
+        override fun saveSwitch(id: String, wall: Long, rotation: Boolean) {
+            scope.launch { if (rotation) repo.rotateTo(id, wall) else repo.applyToy(id, emptyMap()) }
+        }
+
+        override fun act() {
+            runner?.toy?.act()
+        }
+    })
     private var statFrames = 0
     private var statAt = 0L
 
@@ -218,11 +222,11 @@ class DotPopArtToyService : Service() {
         }
         DebugFlags.update(now)
         val draft = LiveDraft.current
-        val def = ToyCatalog[draft?.toyId ?: pendingActive ?: s.activeToy] ?: ToyCatalog.default
+        val def = ToyCatalog[draft?.toyId ?: picker.pending ?: s.activeToy] ?: ToyCatalog.default
         // 伏せている間（システムの向きのセンサーで判定）は、傾きを使わないおもちゃなら加速度センサーを止める
-        val useAccel = DebugFlags.legacy || def.usesTilt || hub.systemFace != SYSTEM_FACE_DOWN
+        val useAccel = DebugFlags.legacy || def.usesTilt || hub.systemFace != FaceWatch.SYSTEM_FACE_DOWN
         hub.start(fastRate = !isPaused() && def.usesTilt, useAccel = useAccel)
-        val flipped = updateFace(now)
+        val flipped = face.update(now, hub.systemFace, hub.az)
         if (isPaused()) {
             // 画面を上にして置いている間は、システムが LED を消している。何もせず、短めに見に来る
             if (!wasPaused) {
@@ -245,7 +249,9 @@ class DotPopArtToyService : Service() {
         holdWakeIfAllowed(now)
 
         // 設定シートを開いている間は、編集中のおもちゃを描く（ローテーションの記録は続ける）
-        val decided = decideActive(s, flipped)
+        val longPress = buttonLongPress
+        if (longPress) buttonLongPress = false
+        val decided = picker.decide(s, flipped, longPress, runner?.def?.id, System.currentTimeMillis())
         val wantId = draft?.toyId ?: decided
         val wantKey = runnerKeyOf(wantId, s, draft)
         val current = runner
@@ -280,11 +286,11 @@ class DotPopArtToyService : Service() {
         }
         // 伏せて置いている間は、見た目が次に変わるまで刻みを休む（CLOCK なら秒の変わり目だけ起きる）。
         // 出し入れの途中・設定シートの編集中・アプリ連動・試験パターンのときは休まない
-        val canRest = !DebugFlags.legacy && hub.systemFace == SYSTEM_FACE_DOWN && draft == null && !fadingOut &&
+        val canRest = !DebugFlags.legacy && hub.systemFace == FaceWatch.SYSTEM_FACE_DOWN && draft == null && !fadingOut &&
             fade >= 1.0 && !cue.visible && pattern == null
         val rest = if (canRest) r.toy.secondsUntilChange() else null
         if (now - statAt >= STAT_MS) {
-            Log.i(TAG, "toy=${def.id} sent=$statFrames/${(now - statAt) / 1000}s face=${if (faceDown) "down" else "up"} brightness=${s.brightness} wake=${wakeLock?.isHeld == true} cue=${cue.state} rest=${rest != null} accel=$useAccel")
+            Log.i(TAG, "toy=${def.id} sent=$statFrames/${(now - statAt) / 1000}s face=${if (face.faceDown) "down" else "up"} brightness=${s.brightness} wake=${wakeLock?.isHeld == true} cue=${cue.state} rest=${rest != null} accel=$useAccel")
             statFrames = 0
             statAt = now
         }
@@ -360,104 +366,7 @@ class DotPopArtToyService : Service() {
     }
 
     /** 画面を上にして置いている間（システムが LED を消す）は止める。デバッグ版の [DebugFlags.pause] でも止める。 */
-    private fun isPaused(): Boolean = DebugFlags.pause || (DeviceInfo.aodOnly && flatUp)
-
-    /**
-     * 伏せたかどうかを更新する。「伏せるたび」のために、伏せた瞬間なら true を返す。
-     * Phone (3) でも「伏せるたび」に使うので、どの端末でも判定する（止めるのは (4a) Pro だけ。[isPaused]）。
-     */
-    private fun updateFace(now: Long): Boolean {
-        // システムの向きのセンサーがあれば、それに従う（LED の切り替えと完全にそろう）
-        val sys = hub.systemFace
-        if (sys >= 0) {
-            val down = sys == 2
-            flatUp = sys == 1
-            if (down == faceDown) return false
-            faceDown = down
-            Log.i(TAG, if (down) "face down (system)" else "face up (system=$sys)")
-            if (!down) {
-                upSince = now
-                return false
-            }
-            return now - upSince >= FLIP_MIN_UP_MS
-        }
-        // 画面を上にして置いたか（机の上など）
-        if (!flatUp) {
-            if (hub.screenFlatUp()) {
-                if (flatSince == 0L) flatSince = now
-                if (now - flatSince >= FLAT_SETTLE_MS) {
-                    flatUp = true
-                    flatSince = 0L
-                    Log.i(TAG, "flat up")
-                }
-            } else {
-                flatSince = 0L
-            }
-        } else if (!hub.screenFlatUpLoose()) {
-            flatUp = false
-            Log.i(TAG, "picked up")
-        }
-        if (!faceDown) {
-            if (hub.screenDown()) {
-                if (faceSince == 0L) faceSince = now
-                if (now - faceSince >= FACE_SETTLE_MS) {
-                    faceDown = true
-                    faceSince = 0L
-                    Log.i(TAG, "face down")
-                    return now - upSince >= FLIP_MIN_UP_MS
-                }
-            } else {
-                faceSince = 0L
-            }
-        } else if (hub.screenUp()) {
-            if (faceSince == 0L) faceSince = now
-            if (now - faceSince >= FACE_SETTLE_MS) {
-                faceDown = false
-                faceSince = 0L
-                upSince = now
-                Log.i(TAG, "face up")
-            }
-        } else {
-            faceSince = 0L
-        }
-        return false
-    }
-
-    /** ローテーションと Glyph ボタンで、今出すおもちゃを決める。保存は非同期なので、反映されるまで手元で覚えておく。 */
-    private fun decideActive(s: AppSettings, flipped: Boolean): String {
-        val wall = System.currentTimeMillis()
-        // 反映されたら手元の値を捨てる。途中の状態を取りこぼしたときや、書き込みが失敗したときも、しばらくしたら捨てる
-        if (pendingActive == s.activeToy || wall - pendingAt >= WRITE_GRACE_MS) pendingActive = null
-        val writing = wall - rotationWriteAt < WRITE_GRACE_MS
-        if (!writing && Rotation.active(s)) {
-            if (Rotation.needsStart(s, wall)) {
-                // 初めて動いたとき・時計が戻ったときは、今を起点にする
-                rotationWriteAt = wall
-                scope.launch { repo.markRotationStart(wall) }
-            } else if (Rotation.due(s, wall, flipped)) {
-                switchTo(Rotation.next(s), wall, rotation = true)
-            }
-        }
-        if (buttonLongPress) {
-            buttonLongPress = false
-            val def = ToyCatalog[pendingActive ?: s.activeToy]
-            if (s.buttonAction == ButtonAction.ACT && def?.action != null && def.actsOnDevice) {
-                // 切り替えのフェードアウト中は、消えかけの前のおもちゃには効かせない
-                runner?.takeIf { it.def.id == def.id }?.toy?.act()
-            } else {
-                switchTo(Rotation.manualNext(s), wall, rotation = Rotation.active(s))
-            }
-        }
-        return pendingActive ?: s.activeToy
-    }
-
-    private fun switchTo(id: String, wall: Long, rotation: Boolean) {
-        Log.i(TAG, "switch to $id rotation=$rotation")
-        pendingActive = id
-        pendingAt = wall
-        rotationWriteAt = wall
-        scope.launch { if (rotation) repo.rotateTo(id, wall) else repo.applyToy(id, emptyMap()) }
-    }
+    private fun isPaused(): Boolean = DebugFlags.pause || (DeviceInfo.aodOnly && face.flatUp)
 
     /**
      * おもちゃか設定が変わったら作り直す（設定を変えたら最初からやり直す）。
@@ -544,14 +453,8 @@ class DotPopArtToyService : Service() {
         private const val MAX_REST_SEC = 1.0
         private const val REST_SLACK_MS = 5L
 
-        /** システムの向きのセンサーの「伏せている」（[InputHub.systemFace]）。 */
-        private const val SYSTEM_FACE_DOWN = 2
         private const val RESEND_MS = 1000L
         private const val STAT_MS = 30_000L
-        private const val FACE_SETTLE_MS = 600L
-        private const val FLAT_SETTLE_MS = 1000L
-        private const val FLIP_MIN_UP_MS = 3000L
-        private const val WRITE_GRACE_MS = 3000L
         private const val WAKE_TIMEOUT_MS = 60_000L
         private const val EXEMPT_CHECK_MS = 5_000L
 

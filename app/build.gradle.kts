@@ -32,6 +32,10 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        // 単体テストでは、ログ（android.util.Log）などの Android の呼び出しを何もしないものにする
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 // Glyph Matrix SDK は利用条件で再配布が禁止されているので、リポジトリに含めない。

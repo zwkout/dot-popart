@@ -34,8 +34,7 @@ object DeviceInfo {
     fun init(context: Context) {
         val prefs = context.getSharedPreferences("device", Context.MODE_PRIVATE)
         val cached = prefs.getInt("matrixLength", 0)
-        // バックアップから別の機種に戻されたキャッシュは使わない（判定し直す）
-        if ((cached == 13 || cached == 25) && prefs.getString("model", null) == Build.MODEL) {
+        if (cacheUsable(cached, prefs.getString("model", null), Build.MODEL)) {
             matrixLength = cached
             hasMatrix = true
             return
@@ -60,4 +59,8 @@ object DeviceInfo {
         Log.i(TAG, "device model=${Build.MODEL} detected=$detected matrix=$matrixLength hasMatrix=$hasMatrix")
         if (hasMatrix) prefs.edit().putInt("matrixLength", matrixLength).putString("model", Build.MODEL).apply()
     }
+
+    /** 前の判定の結果を使ってよいか。バックアップから別の機種に戻されたキャッシュは使わない（判定し直す）。 */
+    internal fun cacheUsable(length: Int, model: String?, currentModel: String?): Boolean =
+        (length == 13 || length == 25) && model == currentModel
 }

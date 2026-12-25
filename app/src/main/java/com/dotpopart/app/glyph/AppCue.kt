@@ -11,7 +11,6 @@ import android.util.Log
 import com.dotpopart.app.data.AppCueTarget
 import com.dotpopart.app.data.AppCueTargets
 import com.dotpopart.app.data.AppSettings
-import com.dotpopart.engine.AppCueAnim
 import com.dotpopart.engine.Geo
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -36,36 +35,19 @@ import kotlin.math.sin
  * ループのスレッドだけから呼ぶ。
  */
 class AppCue(private val context: Context) {
-    private enum class Phase { IDLE, START, USE, END }
-
     private val usage = context.getSystemService(UsageStatsManager::class.java)
     private val event = UsageEvents.Event()
 
-    /** 前面のアクティビティ（「パッケージ/クラス」）。 */
-    private var foreground: String? = null
-    private var settled: String? = null
-
-    /** 前面のアクティビティが PAUSED/STOPPED になったアプリと、その時刻（少しのあいだ開いたままとみなす）。 */
-    private var lingerPackage: String? = null
-    private var lingerAt = 0L
-    private var settledAt = 0L
-    private val seenOpens = HashSet<Long>()
-    private var opened: AppCueTarget? = null
-    private var pollAt = 0L
+    private val foreground = ForegroundTracker()
     private var permitted = false
     private var permCheckedAt = 0L
 
-    private var phase = Phase.IDLE
-    private var elapsed = 0.0
-    private var target: AppCueTarget? = null
-    private var anim: AppCueAnim? = null
-    private var animFrame = FloatArray(0)
-
-    /** END に渡す、USE を続けた秒数。 */
-    private var u0 = 0.0
-
-    /** A の END の途中で B が開いたとき、END のあとに始めるアプリ。 */
-    private var next: AppCueTarget? = null
+    private val flow = CueFlow {
+        // 開いたときにもう横持ちなら、はじめから横向きで出す
+        turnNow = turnTarget
+        turnLevel = 1.0
+        turnDark = 0.0
+    }
 
     private val compass = CueCompass(context)
 
@@ -85,9 +67,9 @@ class AppCue(private val context: Context) {
     private var turnDark = 0.0
 
     /** アニメーションを出しているか（IDLE 以外）。出している間はおもちゃの振動を止める。 */
-    val visible: Boolean get() = phase != Phase.IDLE
+    val visible: Boolean get() = flow.visible
 
-    val state: String get() = if (phase == Phase.IDLE) "idle" else "${target?.id}:${phase.name.lowercase()}"
+    val state: String get() = flow.state
 
     /**
      * おもちゃのコマ [frame] にアニメーションを重ねる。[now] は elapsedRealtime、[dt] は前の刻みからの秒、
@@ -97,33 +79,33 @@ class AppCue(private val context: Context) {
         orient(ax, ay)
         val want = desired(s, now)
         // 開いてすぐ閉じたときは、START を出してから、次の刻みで END に移る
-        val blip = opened?.takeIf { forced == null && s.appCueOn(it.id) }
-        opened = null
-        advance(want ?: blip, want, geo, dt)
-        val a = anim ?: return
+        val blip = foreground.takeOpened()?.takeIf { forced == null && s.appCueOn(it.id) }
+        flow.advance(want ?: blip, want, geo, dt)
+        val a = flow.anim ?: return
+        val animFrame = flow.frame
         val turnMul = if (a.turnsWithDevice) stepTurn(dt) else 1f
         if (a.turnsWithDevice) a.turn = turnNow
-        if (phase != Phase.IDLE && a.usesHeading) {
+        if (flow.visible && a.usesHeading) {
             compass.start()
             a.heading = headingFor(geo)
         } else {
             compass.stop()
         }
         val mul: Float
-        when (phase) {
-            Phase.IDLE -> return
-            Phase.START -> {
-                val p = (elapsed / a.startSeconds).coerceIn(0.0, 1.0)
+        when (flow.phase) {
+            CueFlow.Phase.IDLE -> return
+            CueFlow.Phase.START -> {
+                val p = (flow.elapsed / a.startSeconds).coerceIn(0.0, 1.0)
                 a.start(p, animFrame)
                 mul = a.toyMulStart(p)
             }
-            Phase.USE -> {
-                a.use(elapsed, animFrame)
+            CueFlow.Phase.USE -> {
+                a.use(flow.elapsed, animFrame)
                 mul = 0f
             }
-            Phase.END -> {
-                val p = (elapsed / a.endSeconds).coerceIn(0.0, 1.0)
-                a.end(p, u0, animFrame)
+            CueFlow.Phase.END -> {
+                val p = (flow.elapsed / a.endSeconds).coerceIn(0.0, 1.0)
+                a.end(p, flow.u0, animFrame)
                 mul = a.toyMulEnd(p)
             }
         }
@@ -141,7 +123,7 @@ class AppCue(private val context: Context) {
         val want = -Math.toDegrees(atan2(ax.toDouble(), ay.toDouble()))
         if (abs(wrap(want - turnTarget)) <= 45 + TURN_HYSTERESIS_DEG) return
         turnTarget = wrap(Math.round(want / 90) * 90.0)
-        if (phase != Phase.IDLE) Log.i("DPA", "cue turn ${turnTarget.toInt()}")
+        if (flow.visible) Log.i("DPA", "cue turn ${turnTarget.toInt()}")
     }
 
     /**
@@ -181,9 +163,8 @@ class AppCue(private val context: Context) {
      */
     fun pause() {
         compass.stop()
-        resetPoll()
         // 再開したらすぐに読む（読むまでの間、前面のアプリが分からず、開いているアプリの END が出てしまうため）
-        pollAt = 0L
+        foreground.restart()
     }
 
     /**
@@ -208,130 +189,38 @@ class AppCue(private val context: Context) {
         forced?.let { return if (it) AppCueTargets.byId(forcedApp) ?: AppCueTargets.byId("vwfndr") else null }
         val anyOn = AppCueTargets.all.any { s.appCueOn(it.id) }
         poll(anyOn, now)
-        val pkg = foreground?.substringBefore('/')
-            ?: lingerPackage?.takeIf { System.currentTimeMillis() - lingerAt < PAUSE_GRACE_MS }
-        return AppCueTargets.ofPackage(pkg)?.takeIf { s.appCueOn(it.id) }
+        return AppCueTargets.ofPackage(foreground.packageAt(System.currentTimeMillis()))?.takeIf { s.appCueOn(it.id) }
     }
 
-    /** [open] は始めるアプリ（開いてすぐ閉じたものも含む）、[want] は今も開いているアプリ。 */
-    private fun advance(open: AppCueTarget?, want: AppCueTarget?, geo: Geo, dt: Double) {
-        elapsed += dt
-        when (phase) {
-            Phase.IDLE -> if (open != null) begin(open, geo)
-            Phase.START -> when {
-                want != target -> {
-                    u0 = 0.0
-                    enter(Phase.END)
-                }
-                elapsed >= anim!!.startSeconds -> enter(Phase.USE)
-            }
-            Phase.USE -> if (want != target) {
-                u0 = elapsed
-                enter(Phase.END)
-            }
-            Phase.END -> when {
-                open != null && open == target -> begin(open, geo)
-                elapsed >= anim!!.endSeconds -> {
-                    // 別の対象アプリに切り替わっていたら、END を最後まで出してから始める
-                    val after = want ?: next
-                    if (after != null) begin(after, geo) else enter(Phase.IDLE)
-                }
-                open != null -> next = open
-            }
-        }
-    }
-
-    private fun begin(t: AppCueTarget, geo: Geo) {
-        next = null
-        // 開いたときにもう横持ちなら、はじめから横向きで出す
-        turnNow = turnTarget
-        turnLevel = 1.0
-        turnDark = 0.0
-        if (t != target || anim?.geo != geo) {
-            target = t
-            anim = t.anim(geo)
-            animFrame = FloatArray(geo.size)
-        }
-        enter(Phase.START)
-    }
-
-    private fun enter(p: Phase) {
-        phase = p
-        elapsed = 0.0
-        Log.i("DPA", "cue $state")
-    }
-
-    /**
-     * 前面のアプリを調べる。
-     * イベントは、時刻をつけられてから少し遅れて読めるようになることがある。前回の続きからだけ読むと、
-     * 遅れて届いたものを取りこぼすので、確定した時点（[settledAt]、今の [SETTLE_MS] 前）の状態から、
-     * それより後のイベントを毎回読み直す。
-     * 開いてすぐ閉じた（2回の読み出しの間に開いて閉じた）ときも START を出せるよう、
-     * まだ見ていない対象アプリの RESUMED があれば [opened] に入れる。
-     *
-     * 閉じたとみなすのは、前面にあるアクティビティそのものの PAUSED/STOPPED だけにする。アプリの中で画面が
-     * 移るとき（Shazam の Splash → Configuration など）は、前の画面の STOPPED が次の画面の RESUMED のあとに届く。
-     * また PAUSED と次の画面の RESUMED が別々の読み出しに分かれることがあるので、PAUSED/STOPPED のあと
-     * [PAUSE_GRACE_MS] のあいだは開いたままとみなす（ほかのアプリの RESUMED が来れば、すぐに閉じたとみなす）。
-     */
+    /** 前面のアプリを調べる。イベントの読み方は [ForegroundTracker]。 */
     private fun poll(enabled: Boolean, now: Long) {
         if (!enabled) {
-            resetPoll()
+            foreground.reset()
             return
         }
-        if (now - pollAt < POLL_MS) return
-        pollAt = now
+        if (!foreground.due(now)) return
         if (permCheckedAt == 0L || now - permCheckedAt >= PERM_CHECK_MS) {
             permitted = hasAccess(context)
             permCheckedAt = now
         }
         if (!permitted) {
-            resetPoll()
+            foreground.reset()
             return
         }
         val end = System.currentTimeMillis()
-        val first = settledAt == 0L
-        val begin = if (first) end - LOOKBACK_MS else settledAt
-        val nextSettledAt = end - SETTLE_MS
-        val events = runCatching { usage.queryEvents(begin, end) }.getOrNull() ?: return
-        var fg = settled
-        var nextSettled = settled
-        var linger: String? = null
-        var lingerTime = 0L
-        while (events.getNextEvent(event)) {
-            val pkg = event.packageName
-            val activity = "$pkg/${event.className}"
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> {
-                    fg = activity
-                    linger = null
-                    val t = AppCueTargets.ofPackage(pkg)
-                    if (t != null && !first && seenOpens.add(event.timeStamp)) opened = t
-                }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> if (activity == fg) {
-                    fg = null
-                    linger = pkg
-                    lingerTime = event.timeStamp
-                }
-                else -> continue
+        val events = runCatching { usage.queryEvents(foreground.beginFor(end), end) }.getOrNull() ?: return
+        foreground.read(end) { e ->
+            if (!events.getNextEvent(event)) return@read false
+            e.packageName = event.packageName
+            e.className = event.className
+            e.timeStamp = event.timeStamp
+            e.kind = when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> ScreenEvent.Kind.RESUMED
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> ScreenEvent.Kind.CLOSED
+                else -> ScreenEvent.Kind.OTHER
             }
-            if (event.timeStamp < nextSettledAt) nextSettled = fg
+            true
         }
-        foreground = fg
-        lingerPackage = linger
-        lingerAt = lingerTime
-        settled = nextSettled
-        settledAt = nextSettledAt
-        seenOpens.removeAll { it < nextSettledAt }
-    }
-
-    private fun resetPoll() {
-        foreground = null
-        settled = null
-        lingerPackage = null
-        settledAt = 0L
-        seenOpens.clear()
-        opened = null
     }
 
     companion object {
@@ -355,11 +244,7 @@ class AppCue(private val context: Context) {
         private const val TURN_DARK_SEC = 0.4
         private const val TURN_FADE_IN_SEC = 0.25
 
-        private const val POLL_MS = 500L
         private const val PERM_CHECK_MS = 5_000L
-        private const val LOOKBACK_MS = 60 * 60_000L
-        private const val SETTLE_MS = 2_000L
-        private const val PAUSE_GRACE_MS = 700L
 
         /** 「使用状況へのアクセス」が許可されているか。 */
         fun hasAccess(context: Context): Boolean {
