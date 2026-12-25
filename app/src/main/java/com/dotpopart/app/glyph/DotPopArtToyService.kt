@@ -2,6 +2,7 @@ package com.dotpopart.app.glyph
 
 import android.app.Service
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -40,12 +41,12 @@ import kotlin.math.roundToInt
  *   伏せているとき（向きのセンサー screen_upward = 2）も、手に持っているとき（= 0）もおもちゃの層を表示し、
  *   画面を上にして置いたとき（= 1）だけ LED を消す（段階1とその後のログで確かめた）。
  *   以前はアプリ層と切り替えていたが、明るさの差（システムの倍率が層ごとに違う）と、切り替えの遅れ・
- *   固まりが出たのでやめた。画面を上にして置いている間は、計算も送信も止める。
+ *   固まりが出たのでやめた。画面を上にして置いている間とポケットの中（[PocketWatch]）は、計算も送信も止める。
  * - 設定シートを開いている間は、編集中のおもちゃ（LiveDraft）を描く。✓ で保存されると、そのまま続けて描く。
  * - アプリ連動：対象アプリ（vwfndr など）を開いている間は、おもちゃの代わりにそのアプリのアニメーションを出す（[AppCue]）。
  *   出ている間もおもちゃの中の時間は進めるが、振動は止める。
  * - WakeLock は、点灯している間（伏せているときも手に持っているときも）、バッテリーの最適化の対象外のときだけ持つ
- *   （画面が消えている間のカクつき・固まり対策。Doze 中は、対象外でないと WakeLock が効かない）。画面を上にして置いている間は外す。
+ *   （画面が消えている間のカクつき・固まり対策。Doze 中は、対象外でないと WakeLock が効かない）。画面を上にして置いている間とポケットの中は外す。
  * - 伏せて置いている間は電池を減らす工夫をする：見た目が次に変わるまで刻みを休み（[com.dotpopart.engine.Toy.secondsUntilChange]、
  *   CLOCK なら秒の変わり目だけ）、傾きを使わないおもちゃなら加速度センサーを止める。一晩 CLOCK を伏せたら、
  *   10fps の刻みで CPU を52分使っていた（2026-10-29 の計測）。
@@ -70,6 +71,7 @@ class DotPopArtToyService : Service() {
     private lateinit var hub: InputHub
     private lateinit var cue: AppCue
     private lateinit var power: PowerManager
+    private lateinit var audio: AudioManager
     private var vibrator: Vibrator? = null
 
     @Volatile private var settings: AppSettings? = null
@@ -102,6 +104,10 @@ class DotPopArtToyService : Service() {
     private var frame = FloatArray(0)
     private val toyLayer = LayerOut()
     private val face = FaceWatch()
+    private val pocket = PocketWatch()
+    private var screenOn = true
+    private var inCall = false
+    private var screenCheckedAt = 0L
     private var wakeLock: PowerManager.WakeLock? = null
     private var wakeAt = 0L
     private var exempt = false
@@ -127,8 +133,16 @@ class DotPopArtToyService : Service() {
         super.onCreate()
         repo = (application as DotPopArtApp).settings
         hub = InputHub(this)
+        // ポケットから出したら、次の刻みを待たずに描き始める（止まっている間は CPU が眠り、刻みが遅れるため）
+        hub.onUncovered = {
+            if (pocket.inPocket) {
+                loop?.removeCallbacks(tick)
+                tick.run()
+            }
+        }
         cue = AppCue(this)
         power = getSystemService(PowerManager::class.java)
+        audio = getSystemService(AudioManager::class.java)
         vibrator = getSystemService(VibratorManager::class.java)?.defaultVibrator
         scope.launch { repo.settings.collect { settings = it } }
     }
@@ -136,6 +150,7 @@ class DotPopArtToyService : Service() {
     override fun onBind(intent: Intent?): IBinder {
         Log.i(TAG, "onBind")
         bound = true
+        ToyStatus.bound.value = true
         GlyphLink.acquire(this, this) {
             // 前のプロセスが開いたままのアプリ層がシステムに残っていると、おもちゃの層より優先して表示され、
             // 古いコマのまま止まって見える（アプリの更新や強制終了のあとに起きた）。最初に必ず閉じる
@@ -148,6 +163,7 @@ class DotPopArtToyService : Service() {
     override fun onUnbind(intent: Intent?): Boolean {
         Log.i(TAG, "onUnbind")
         bound = false
+        ToyStatus.bound.value = false
         // 刻みが終わるのを待ってから片付ける（待たないと、消したあとに古いコマが送られることがある）
         stopLoop()
         // 最後に描いていた層を片付ける（アプリ層に turnOff を使うと、戻した表示の上に黒を重ねてしまう）
@@ -224,11 +240,16 @@ class DotPopArtToyService : Service() {
         val draft = LiveDraft.current
         val def = ToyCatalog[draft?.toyId ?: picker.pending ?: s.activeToy] ?: ToyCatalog.default
         // 伏せている間（システムの向きのセンサーで判定）は、傾きを使わないおもちゃなら加速度センサーを止める
-        val useAccel = DebugFlags.legacy || def.usesTilt || hub.systemFace != FaceWatch.SYSTEM_FACE_DOWN
-        hub.start(fastRate = !isPaused() && def.usesTilt, useAccel = useAccel)
+        // ポケットの中でも、システムの向きのセンサーがあれば止める
+        val pocketed = pocket.inPocket && hub.systemFace >= 0
+        val useAccel = DebugFlags.legacy || (!pocketed && (def.usesTilt || hub.systemFace != FaceWatch.SYSTEM_FACE_DOWN))
+        checkScreen(now)
+        val useNear = DeviceInfo.aodOnly && !DebugFlags.legacy && !screenOn && !face.faceDown
+        hub.start(fastRate = !isPaused() && def.usesTilt, useAccel = useAccel, useNear = useNear)
         val flipped = face.update(now, hub.systemFace, hub.az)
+        pocket.update(now, hub.near, screenOn, face.faceDown, inCall)
         if (isPaused()) {
-            // 画面を上にして置いている間は、システムが LED を消している。何もせず、短めに見に来る
+            // 画面を上にして置いている間とポケットの中は、システムが LED を消している。何もせず、短めに見に来る
             if (!wasPaused) {
                 // 持ち上げたとき、システムは最後のコマを出し直すので、消したコマを預けておく。
                 // そのあと、こちらから 0 からふわっと出す
@@ -365,8 +386,16 @@ class DotPopArtToyService : Service() {
         loop?.postDelayed(tick, ((target - afterWork) / 1_000_000L).coerceAtLeast(0L))
     }
 
-    /** 画面を上にして置いている間（システムが LED を消す）は止める。デバッグ版の [DebugFlags.pause] でも止める。 */
-    private fun isPaused(): Boolean = DebugFlags.pause || (DeviceInfo.aodOnly && face.flatUp)
+    /** 画面を上にして置いている間とポケットの中（システムが LED を消す）は止める。デバッグ版の [DebugFlags.pause] でも止める。 */
+    private fun isPaused(): Boolean = DebugFlags.pause || (DeviceInfo.aodOnly && (face.flatUp || pocket.inPocket))
+
+    /** ポケットの判定に使う、画面と通話の状態。どちらもシステムへの呼び出しなので、[SCREEN_CHECK_MS] ごとに読む。 */
+    private fun checkScreen(now: Long) {
+        if (screenCheckedAt != 0L && now - screenCheckedAt < SCREEN_CHECK_MS) return
+        screenCheckedAt = now
+        screenOn = power.isInteractive
+        inCall = !screenOn && audio.mode != AudioManager.MODE_NORMAL
+    }
 
     /**
      * おもちゃか設定が変わったら作り直す（設定を変えたら最初からやり直す）。
@@ -457,6 +486,7 @@ class DotPopArtToyService : Service() {
         private const val STAT_MS = 30_000L
         private const val WAKE_TIMEOUT_MS = 60_000L
         private const val EXEMPT_CHECK_MS = 5_000L
+        private const val SCREEN_CHECK_MS = 1_000L
 
         /** ループを止めるとき、最後の刻みと後始末を待つ上限。 */
         private const val STOP_WAIT_MS = 500L

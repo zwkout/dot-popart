@@ -39,7 +39,7 @@ adb shell am broadcast -a com.dotpopart.app.debug.SET_TOY -p com.dotpopart.app -
 adb shell am broadcast -a com.dotpopart.app.debug.SET_TOY -p com.dotpopart.app --es cue on --es cueApp maps
 # 伏せたまま、画面を上にして置いたときと同じに止める（電池の減り方の基準を測るとき）。on／off
 adb shell am broadcast -a com.dotpopart.app.debug.SET_TOY -p com.dotpopart.app --es pause on
-# 省電力の工夫（伏せている間に刻みを休む・加速度センサーを止める）を外して前の動き方にする。on／off
+# 省電力の工夫（伏せている間に刻みを休む・加速度センサーを止める・ポケットの中で止める）を外して前の動き方にする。on／off
 adb shell am broadcast -a com.dotpopart.app.debug.SET_TOY -p com.dotpopart.app --es saver off
 # 区間を決めて端末の中で切り替える（モード:分。legacy・saver・pause。終わるとふだんに戻る）
 adb shell am broadcast -a com.dotpopart.app.debug.SET_TOY -p com.dotpopart.app --es plan legacy:120,saver:120,pause:150

@@ -49,24 +49,35 @@ class InputHub(context: Context) : SensorEventListener {
     @Volatile var charging = false
         private set
 
+    /** 近接センサー。CPU が眠っていても、離れたときに起こしてくれるものだけを使う（ポケットから出したらすぐ描くため）。 */
+    private val nearSensor: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.takeIf { it.isWakeUpSensor }
+
+    /** 近接センサーがふさがっているか（読んでいない間は false）。 */
+    @Volatile var near = false
+        private set
+
+    /** ふさがっていた近接センサーが空いたとき、センサーを届けるスレッドで呼ぶ。 */
+    var onUncovered: () -> Unit = {}
+
     private var hasSample = false
     private var running = false
     private var fast = false
     private var withAccel = true
+    private var withNear = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = readBattery(intent)
     }
 
-    /** [useAccel] が false なら、加速度センサーは止めて、向きのセンサーだけを読む。 */
-    fun start(fastRate: Boolean, useAccel: Boolean = true) {
+    /** [useAccel] が false なら、加速度センサーは止める。[useNear] なら、近接センサーも読む。向きのセンサーはいつも読む。 */
+    fun start(fastRate: Boolean, useAccel: Boolean = true, useNear: Boolean = false) {
         if (!running) {
             running = true
             app.registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { readBattery(it) }
-            registerSensor(fastRate, useAccel)
-        } else if (fastRate != fast || useAccel != withAccel) {
+            registerSensor(fastRate, useAccel, useNear)
+        } else if (fastRate != fast || useAccel != withAccel || useNear != withNear) {
             sensors?.unregisterListener(this)
-            registerSensor(fastRate, useAccel)
+            registerSensor(fastRate, useAccel, useNear)
         }
     }
 
@@ -74,9 +85,10 @@ class InputHub(context: Context) : SensorEventListener {
      * 値は、呼んだスレッド（サービスならループのスレッド、画面ならメイン）に届ける。
      * サービスの値をメインに届けると、画面を出していてメインが忙しいときに傾きが遅れる。
      */
-    private fun registerSensor(fastRate: Boolean, useAccel: Boolean) {
+    private fun registerSensor(fastRate: Boolean, useAccel: Boolean, useNear: Boolean) {
         fast = fastRate
         withAccel = useAccel
+        withNear = useNear
         val handler = Looper.myLooper()?.let { Handler(it) }
         if (useAccel) {
             accel?.let {
@@ -85,6 +97,11 @@ class InputHub(context: Context) : SensorEventListener {
         } else {
             // 止めている間の値は古くなる。次に読み始めたら、ローパスをかけずに最初の値から始める
             hasSample = false
+        }
+        if (useNear) {
+            nearSensor?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
+        } else {
+            near = false
         }
         faceSensor?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
     }
@@ -107,6 +124,14 @@ class InputHub(context: Context) : SensorEventListener {
     override fun onSensorChanged(e: SensorEvent) {
         if (e.sensor.type == SCREEN_UPWARD_TYPE) {
             systemFace = e.values[0].toInt()
+            return
+        }
+        if (e.sensor.type == Sensor.TYPE_PROXIMITY) {
+            // 止めたあとに届いた値は捨てる
+            val covered = withNear && e.values[0] < e.sensor.maximumRange
+            val uncovered = near && !covered
+            near = covered
+            if (uncovered) onUncovered()
             return
         }
         val x = e.values[0]
