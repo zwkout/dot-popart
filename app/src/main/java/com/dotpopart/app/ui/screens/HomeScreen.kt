@@ -4,6 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dotpopart.app.data.AppSettings
 import com.dotpopart.app.ui.PreviewEngine
+import com.dotpopart.app.ui.components.AttentionButton
 import com.dotpopart.app.ui.components.DotIcon
 import com.dotpopart.app.ui.components.DotIcons
 import com.dotpopart.app.ui.components.MatrixWindow
@@ -39,43 +41,69 @@ import com.dotpopart.engine.Geo
 import com.dotpopart.engine.ToyCatalog
 import com.dotpopart.engine.ToyDef
 
-/** 一覧（ホーム）。カードに丸いプレビュー、英語名、● ON と ↻ の印だけを置く。 */
+/**
+ * 一覧（ホーム）。カードに丸いプレビュー、英語名、● ON と ↻ の印だけを置く。
+ * 背面に出ていないとき（[lit] が false）は ● ON を出さず、上に Glyph設定への案内を出す。
+ */
 @Composable
-fun HomeScreen(s: AppSettings, geo: Geo, engine: PreviewEngine, bottomInset: androidx.compose.ui.unit.Dp, onOpen: (ToyDef) -> Unit) {
+fun HomeScreen(
+    s: AppSettings,
+    lit: Boolean,
+    geo: Geo,
+    engine: PreviewEngine,
+    bottomInset: androidx.compose.ui.unit.Dp,
+    onGlyphSettings: () -> Unit,
+    onOpen: (ToyDef) -> Unit,
+) {
     val list = rememberLazyListState()
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress }.collect { engine.scrolling = it }
     }
     // スクロールの途中で画面を離れても、プレビューが止まったままにならないようにする
     DisposableEffect(Unit) { onDispose { engine.scrolling = false } }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        state = list,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp + bottomInset),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        itemsIndexed(ToyCatalog.all, key = { _, def -> def.id }) { i, def ->
-            // まとまりの間は少し（14px）間を空ける。見出しは出さない
-            val gap = i > 0 && ToyCatalog.all[i - 1].group != def.group
-            Box(if (gap) Modifier.padding(top = 14.dp) else Modifier) {
-                ToyCard(def, s, geo, engine) { onOpen(def) }
+    Column(Modifier.fillMaxSize()) {
+        // 一覧の中に入れると、あとから出たときに上へ隠れてしまうので、外に置く
+        if (!lit) {
+            AttentionButton(
+                "背面に表示されていません",
+                DotIcons.CHEVRON,
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                clickLabel = "Glyph設定を開く",
+                onClick = onGlyphSettings,
+            )
+        }
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            state = list,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp + bottomInset),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(ToyCatalog.all, key = { _, def -> def.id }) { i, def ->
+                // まとまりの間は少し（14px）間を空ける。見出しは出さない
+                val gap = i > 0 && ToyCatalog.all[i - 1].group != def.group
+                Box(if (gap) Modifier.padding(top = 14.dp) else Modifier) {
+                    ToyCard(def, s, lit, geo, engine) { onOpen(def) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ToyCard(def: ToyDef, s: AppSettings, geo: Geo, engine: PreviewEngine, onClick: () -> Unit) {
+private fun ToyCard(def: ToyDef, s: AppSettings, lit: Boolean, geo: Geo, engine: PreviewEngine, onClick: () -> Unit) {
     val c = LocalDot.current
     val shape = RoundedCornerShape(22.dp)
     val frame = engine.frame("L:${def.id}", def, s.paramsOf(def.id), geo)
+    val on = lit && s.activeToy == def.id
+    val rotating = s.rotationEnabled && def.id in s.rotationToys
+    val state = listOfNotNull("点灯中".takeIf { on }, "ローテーション中".takeIf { rotating }).joinToString("、").ifEmpty { null }
     Row(
         Modifier
             .fillMaxWidth()
             .height(96.dp)
             .background(c.surface, shape)
             .border(1.dp, c.border, shape)
-            .tap("${def.en} の設定を開く", onClick = onClick)
+            .tap(def.en, stateText = state, clickLabel = "設定を開く", onClick = onClick)
             .padding(start = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -90,8 +118,8 @@ private fun ToyCard(def: ToyDef, s: AppSettings, geo: Geo, engine: PreviewEngine
                 softWrap = false,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (s.activeToy == def.id) OnBadge()
-                if (s.rotationEnabled && def.id in s.rotationToys) {
+                if (on) OnBadge()
+                if (rotating) {
                     DotIcon(DotIcons.ROTATE, 13.dp, c.text4, stroke = 2.2f)
                 }
             }

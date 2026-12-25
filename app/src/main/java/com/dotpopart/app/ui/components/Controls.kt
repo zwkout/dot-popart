@@ -1,12 +1,16 @@
 package com.dotpopart.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,15 +38,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +65,7 @@ import com.dotpopart.app.ui.theme.DotFonts
 import com.dotpopart.app.ui.theme.DotMotion
 import com.dotpopart.app.ui.theme.LocalDot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** SVG のパス（24×24、線で描く）から作るアイコン。デザインの svg をそのまま写す。 */
 object DotIcons {
@@ -89,21 +103,68 @@ fun DotIcon(path: String, size: Dp, tint: Color, stroke: Float = 2f, modifier: M
     Icon(DotIcons.stroke(path, stroke), contentDescription = null, tint = tint, modifier = modifier.size(size))
 }
 
+/** 押している間、中身を薄くする（波紋の代わりの手応え）。短く押しても見えるよう、薄くなりきってから戻す。 */
+private object DimIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = DimNode(interactionSource)
+    override fun equals(other: Any?): Boolean = other === this
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
+
+private class DimNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
+    private val level = Animatable(1f)
+    private val paint = Paint()
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            source.interactions.collect {
+                when (it) {
+                    is PressInteraction.Press -> level.animateTo(PRESSED_ALPHA, tween(DotMotion.PRESS_MS))
+                    is PressInteraction.Release, is PressInteraction.Cancel -> level.animateTo(1f, tween(DotMotion.RELEASE_MS))
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val a = level.value
+        if (a >= 1f) {
+            drawContent()
+            return
+        }
+        paint.alpha = a
+        drawContext.canvas.saveLayer(Rect(Offset.Zero, size), paint)
+        drawContent()
+        drawContext.canvas.restore()
+    }
+}
+
+private const val PRESSED_ALPHA = 0.5f
+
 /**
- * 波紋なしで押せるようにする（デザインに合わせる）。
+ * 波紋なしで押せるようにする（デザインに合わせる）。押している間は中身が薄くなる。
  * [state] を渡すと、読み上げにオン／オフ（スイッチ・チェック）か選択中（ラジオボタン）を伝える。
+ * [stateText] はそのほかの状態、[clickLabel] は押すと何が起きるか（どちらも読み上げだけに使う）。
  */
 @Composable
-fun Modifier.tap(label: String? = null, role: Role = Role.Button, enabled: Boolean = true, state: Boolean? = null, onClick: () -> Unit): Modifier {
+fun Modifier.tap(
+    label: String? = null,
+    role: Role = Role.Button,
+    enabled: Boolean = true,
+    state: Boolean? = null,
+    stateText: String? = null,
+    clickLabel: String? = null,
+    onClick: () -> Unit,
+): Modifier {
     val source = remember { MutableInteractionSource() }
     val press = when {
-        state == null -> Modifier.clickable(interactionSource = source, indication = null, enabled = enabled, role = role, onClick = onClick)
-        role == Role.RadioButton -> Modifier.selectable(state, source, null, enabled, role, onClick)
-        else -> Modifier.toggleable(state, source, null, enabled, role) { onClick() }
+        state == null -> Modifier.clickable(interactionSource = source, indication = DimIndication, enabled = enabled, onClickLabel = clickLabel, role = role, onClick = onClick)
+        role == Role.RadioButton -> Modifier.selectable(state, source, DimIndication, enabled, role, onClick)
+        else -> Modifier.toggleable(state, source, DimIndication, enabled, role) { onClick() }
     }
     return this
         .then(press)
         .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
+        .then(if (stateText != null) Modifier.semantics { stateDescription = stateText } else Modifier)
 }
 
 /** 52×32 のスイッチ。つまみは 200ms で動く。[onChange] が null なら見せるだけ（押すのは外側のカード）。 */
@@ -126,12 +187,12 @@ fun DotSwitch(on: Boolean, label: String, enabled: Boolean = true, onChange: ((B
     }
 }
 
-/** 区切りボタン（溝の角丸 14、ボタンの角丸 10、高さ 40）。 */
+/** 区切りボタン（溝の角丸 14、ボタンの角丸 10、高さ 44）。 */
 @Composable
 fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onPick: (Int) -> Unit) {
     val c = LocalDot.current
     Row(
-        Modifier.fillMaxWidth().background(c.track, RoundedCornerShape(14.dp)).padding(4.dp),
+        Modifier.fillMaxWidth().selectableGroup().background(c.track, RoundedCornerShape(14.dp)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEachIndexed { i, label ->
@@ -139,7 +200,7 @@ fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onP
             Box(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(44.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (sel) c.inv else Color.Transparent)
                     .tap(label, Role.RadioButton, enabled, state = sel) { onPick(i) },
@@ -162,7 +223,7 @@ fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onP
 fun BrightnessPicker(level: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
     val c = LocalDot.current
     Row(
-        modifier.background(c.track, RoundedCornerShape(14.dp)).padding(4.dp),
+        modifier.selectableGroup().background(c.track, RoundedCornerShape(14.dp)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (i in 0..3) {
@@ -170,7 +231,7 @@ fun BrightnessPicker(level: Int, modifier: Modifier = Modifier, onPick: (Int) ->
             Row(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(44.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (sel) c.inv else Color.Transparent)
                     .tap("明るさ ${i + 1} / 4", Role.RadioButton, state = sel) { onPick(i) },
@@ -239,7 +300,7 @@ fun DotSlider(value: Float, min: Float, max: Float, step: Float, onChange: (Floa
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Medium, fontSize = 13.sp), color = LocalDot.current.text2)
+    Text(text, modifier.semantics { heading() }, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Medium, fontSize = 13.sp), color = LocalDot.current.text2)
 }
 
 /** 面（カード）。角丸と線はデザインどおり。 */
@@ -252,6 +313,33 @@ fun DotCard(modifier: Modifier = Modifier, radius: Dp = 18.dp, content: @Composa
             .background(c.surface)
             .border(1.dp, c.border, RoundedCornerShape(radius)),
     ) { content() }
+}
+
+/** 使う前に済ませてほしいことへ案内するボタン（横いっぱい、左に赤い点）。 */
+@Composable
+fun AttentionButton(text: String, icon: String, modifier: Modifier = Modifier, clickLabel: String? = null, onClick: () -> Unit) {
+    val c = LocalDot.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .background(c.surface, shape)
+            .border(1.dp, c.border2, shape)
+            .tap(text, clickLabel = clickLabel, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(7.dp).background(c.accent, CircleShape))
+        Text(
+            text,
+            Modifier.weight(1f),
+            style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Medium, fontSize = 14.sp),
+            color = c.text,
+        )
+        DotIcon(icon, 16.dp, c.text3)
+    }
 }
 
 /** カードの見出し。 */

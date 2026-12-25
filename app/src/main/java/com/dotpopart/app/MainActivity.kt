@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -60,6 +62,7 @@ import com.dotpopart.app.glyph.InputHub
 import com.dotpopart.app.glyph.LiveDraft
 import com.dotpopart.app.glyph.AppCue
 import com.dotpopart.app.glyph.NotificationCounter
+import com.dotpopart.app.glyph.ToyStatus
 import com.dotpopart.app.ui.PreviewEngine
 import com.dotpopart.app.ui.components.SlideFrom
 import com.dotpopart.app.ui.components.SlideOverlay
@@ -81,6 +84,7 @@ import com.dotpopart.engine.Geo
 import com.dotpopart.engine.Inputs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
@@ -155,11 +159,12 @@ class MainActivity : ComponentActivity() {
     private fun App(s: AppSettings, top: Dp, bottom: Dp) {
         val c = LocalDot.current
         val scope = rememberCoroutineScope()
-        var screen by remember { mutableStateOf(Screen.TOYS) }
-        var drawerOpen by remember { mutableStateOf(false) }
-        var draft by remember { mutableStateOf<SheetDraft?>(null) }
-        var sheetOpen by remember { mutableStateOf(false) }
-        var askNotifications by remember { mutableStateOf(false) }
+        // 画面が作り直されても（文字の大きさやシステムのテーマの変更など）、今の画面と編集中の値を残す
+        var screen by rememberSaveable { mutableStateOf(Screen.TOYS) }
+        var drawerOpen by rememberSaveable { mutableStateOf(false) }
+        var draft by rememberSaveable(stateSaver = SheetDraft.Saver) { mutableStateOf<SheetDraft?>(null) }
+        var sheetOpen by rememberSaveable { mutableStateOf(false) }
+        var askNotifications by rememberSaveable { mutableStateOf(false) }
         var sheetMoving by remember { mutableStateOf(false) }
         var drawerMoving by remember { mutableStateOf(false) }
         // 開発用の表示（端末切り替え、プレビューの注記）の隠し操作：タイトルを10回続けてタップ。
@@ -167,6 +172,16 @@ class MainActivity : ComponentActivity() {
         var unlocked by rememberSaveable { mutableStateOf(false) }
         var taps by remember { mutableIntStateOf(0) }
         var lastTap by remember { mutableLongStateOf(0L) }
+
+        // 背面に出ているか（システムがおもちゃのサービスにつないでいるか）。つなぎ直しの間にちらつかないよう、
+        // 少し待ってから「出ていない」とする。Phone (3) は Glyph ボタンで選んだときだけつながるので、見ない
+        val lit by produceState(true) {
+            if (!DeviceInfo.aodOnly) return@produceState
+            ToyStatus.bound.collectLatest { on ->
+                if (!on) delay(UNLIT_WAIT_MS)
+                value = on
+            }
+        }
 
         // 隠しているときは、前に選んだ端末が残っていても実機に合わせる
         val preview = if (unlocked) s.previewDevice else 0
@@ -222,7 +237,9 @@ class MainActivity : ComponentActivity() {
 
         BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
             val fullHeight = maxHeight
-            Column(Modifier.fillMaxSize().padding(top = top)) {
+            // シートやメニューを開いている間は、後ろの画面を読み上げの対象から外す
+            val covered = if (sheetOpen || drawerOpen) Modifier.clearAndSetSemantics { } else Modifier
+            Column(Modifier.fillMaxSize().padding(top = top).then(covered)) {
                 Header(
                     home = screen == Screen.TOYS,
                     title = screen.title,
@@ -249,7 +266,7 @@ class MainActivity : ComponentActivity() {
                 ) { target ->
                     Box(Modifier.fillMaxSize()) {
                         when (target) {
-                            Screen.TOYS -> HomeScreen(s, geo, engine, bottom) { def ->
+                            Screen.TOYS -> HomeScreen(s, lit, geo, engine, bottom, onGlyphSettings = { screen = Screen.GLYPH }) { def ->
                                 draft = SheetDraft(def, s.paramsOf(def.id), s.brightness)
                                 sheetOpen = true
                             }
@@ -261,7 +278,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleToy = { scope.launch { repo.toggleRotationToy(it) } },
                             )
                             Screen.GLYPH -> GlyphSettingsScreen(
-                                s, batteryExempt, bottom,
+                                s, lit, batteryExempt, bottom,
                                 onOpenGlyphSettings = { openGlyphToys() },
                                 onRequestBatteryExempt = { openBatteryOptimization() },
                                 onButtonAction = { scope.launch { repo.setButtonAction(it) } },
@@ -282,6 +299,7 @@ class MainActivity : ComponentActivity() {
                 visible = sheetOpen,
                 from = SlideFrom.Bottom,
                 scrimLabel = "設定を閉じる",
+                title = "${draft?.def?.en.orEmpty()} の設定",
                 onDismiss = { sheetOpen = false },
                 onClosed = { draft = null },
                 onMoving = { sheetMoving = it; engine.overlayMoving = sheetMoving || drawerMoving },
@@ -314,11 +332,12 @@ class MainActivity : ComponentActivity() {
                 visible = drawerOpen,
                 from = SlideFrom.Start,
                 scrimLabel = "メニューを閉じる",
+                title = "メニュー",
                 onDismiss = { drawerOpen = false },
                 onMoving = { drawerMoving = it; engine.overlayMoving = sheetMoving || drawerMoving },
             ) {
                 Drawer(
-                    s, screen, geo, engine, top, bottom,
+                    s, screen, lit, geo, engine, top, bottom,
                     onClose = { drawerOpen = false },
                     onGo = {
                         drawerOpen = false
@@ -383,6 +402,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val UNLIT_WAIT_MS = 1500L
         const val GLYPH_SETTINGS_ACTION = "android.settings.ACTION_GLYPHS_SETTINGS"
 
         /** このプロセスで、もう画面を出したか（フェードインは起動して最初の1回だけ）。 */

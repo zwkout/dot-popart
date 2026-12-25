@@ -28,6 +28,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import com.dotpopart.app.ui.theme.DotMotion
 import com.dotpopart.app.ui.theme.LocalDot
@@ -50,6 +52,8 @@ fun SlideOverlay(
     visible: Boolean,
     from: SlideFrom,
     scrimLabel: String,
+    /** 開いたときに読み上げる、面の名前。 */
+    title: String,
     onDismiss: () -> Unit,
     onClosed: () -> Unit = {},
     /** 開閉のアニメーション中か、指で動かしている間は true。プレビューの描き直しを止めるのに使う。 */
@@ -57,9 +61,10 @@ fun SlideOverlay(
     content: @Composable BoxScope.() -> Unit,
 ) {
     /** 開いている度合い（0：閉じている、1：開いている）。 */
-    val progress = remember { Animatable(0f) }
-    val scrim = remember { Animatable(0f) }
-    var present by remember { mutableStateOf(false) }
+    // 開いたまま画面が作り直されたときは、開いた状態から始める
+    val progress = remember { Animatable(if (visible) 1f else 0f) }
+    val scrim = remember { Animatable(if (visible) 1f else 0f) }
+    var present by remember { mutableStateOf(visible) }
     var extent by remember { mutableFloatStateOf(1f) }
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
@@ -157,6 +162,7 @@ fun SlideOverlay(
         Box(
             Modifier
                 .align(if (from == SlideFrom.Bottom) Alignment.BottomCenter else Alignment.TopStart)
+                .semantics { paneTitle = title }
                 .onSizeChanged { extent = (if (from == SlideFrom.Bottom) it.height else it.width).toFloat().coerceAtLeast(1f) }
                 .graphicsLayer {
                     val rest = 1f - progress.value

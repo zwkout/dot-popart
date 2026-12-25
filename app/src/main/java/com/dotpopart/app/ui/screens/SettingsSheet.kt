@@ -2,6 +2,7 @@ package com.dotpopart.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,11 +24,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +50,7 @@ import com.dotpopart.app.ui.theme.DotFonts
 import com.dotpopart.app.ui.theme.LocalDot
 import com.dotpopart.engine.Control
 import com.dotpopart.engine.Geo
+import com.dotpopart.engine.ToyCatalog
 import com.dotpopart.engine.ToyDef
 
 /** 設定シートで編集中の値。✕ で捨て、✓ で保存する。 */
@@ -54,6 +58,17 @@ import com.dotpopart.engine.ToyDef
 class SheetDraft(val def: ToyDef, params: Map<String, Float>, brightness: Int) {
     var params by mutableStateOf(def.params(params).asMap())
     var brightness by mutableIntStateOf(brightness)
+
+    companion object {
+        /** 画面が作り直されても（文字の大きさやシステムのテーマの変更など）、編集中の値を残す。 */
+        val Saver = Saver<SheetDraft?, List<Any>>(
+            save = { d -> d?.let { listOf(it.def.id, HashMap(it.params), it.brightness) } },
+            restore = { v ->
+                @Suppress("UNCHECKED_CAST")
+                ToyCatalog[v[0] as String]?.let { SheetDraft(it, v[1] as Map<String, Float>, v[2] as Int) }
+            },
+        )
+    }
 }
 
 /**
@@ -84,7 +99,7 @@ fun SettingsSheet(
             .clip(shape)
             .background(c.sheet)
             .border(1.dp, c.border, shape)
-            .tap(onClick = {}) // シートの中のタップを暗幕に通さない
+            .pointerInput(Unit) { detectTapGestures { } } // シートの中のタップを暗幕に通さない（読み上げではボタンにしない）
             .verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp + bottomInset),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -131,11 +146,12 @@ fun SettingsSheet(
             if (action != null) {
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(c.surface)
-                        .border(1.dp, c.border2, RoundedCornerShape(20.dp))
+                        .border(1.dp, c.border2, RoundedCornerShape(22.dp))
                         .tap(action) { engine.act("S") }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .heightIn(min = 44.dp)
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
@@ -196,7 +212,8 @@ fun NoticeRow(text: String, action: String, onAction: () -> Unit) {
     ) {
         Text(text, Modifier.weight(1f), style = TextStyle(fontFamily = DotFonts.sans, fontSize = 12.sp, lineHeight = 18.sp), color = c.text2)
         Box(
-            Modifier.clip(RoundedCornerShape(18.dp)).background(c.inv).tap(action, onClick = onAction).padding(horizontal = 14.dp, vertical = 9.dp),
+            Modifier.clip(RoundedCornerShape(22.dp)).background(c.inv).tap(action, onClick = onAction).heightIn(min = 44.dp).padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Text(action, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Medium, fontSize = 12.5.sp), color = c.invText)
         }
@@ -215,7 +232,9 @@ private fun SmallSegmented(options: List<String>, selected: Int, onPick: (Int) -
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (sel) c.inv else Color.Transparent)
                     .tap(label) { onPick(i) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(label, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Medium, fontSize = 12.sp), color = if (sel) c.invText else c.text3)
             }

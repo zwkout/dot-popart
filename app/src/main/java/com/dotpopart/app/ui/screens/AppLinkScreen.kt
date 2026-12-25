@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,7 +40,7 @@ import com.dotpopart.app.data.AppCueTarget
 import com.dotpopart.app.data.AppCueTargets
 import com.dotpopart.app.data.AppSettings
 import com.dotpopart.app.ui.PreviewEngine
-import com.dotpopart.app.ui.components.DotIcon
+import com.dotpopart.app.ui.components.AttentionButton
 import com.dotpopart.app.ui.components.DotIcons
 import com.dotpopart.app.ui.components.DotSwitch
 import com.dotpopart.app.ui.components.MatrixWindow
@@ -88,7 +86,9 @@ fun AppLinkScreen(
                 color = c.text3,
             )
         }
-        if (!usageAccess) item(key = "access") { UsageAccessButton(onOpenUsageAccess) }
+        if (!usageAccess) item(key = "access") {
+            AttentionButton("使用状況へのアクセスを許可", DotIcons.EXTERNAL, clickLabel = "システムの画面を開く", onClick = onOpenUsageAccess)
+        }
         items(CARDS, key = { it.first().id }) { targets ->
             AppCueCard(targets, s, geo, engine, usageAccess) { on -> targets.forEach { onToggle(it.id, on) } }
         }
@@ -97,32 +97,6 @@ fun AppLinkScreen(
 
 /** カードの並び。同じアニメーションのアプリは 1 枚にまとめる（並びは最初のアプリの位置）。 */
 private val CARDS: List<List<AppCueTarget>> = AppCueTargets.all.groupBy { it.animId }.values.toList()
-
-@Composable
-private fun UsageAccessButton(onClick: () -> Unit) {
-    val c = LocalDot.current
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .background(c.surface, shape)
-            .border(1.dp, c.border2, shape)
-            .tap("使用状況へのアクセスを許可", onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(Modifier.size(7.dp).background(c.accent, CircleShape))
-        Text(
-            "使用状況へのアクセスを許可",
-            Modifier.weight(1f),
-            style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Medium, fontSize = 14.sp),
-            color = c.text,
-        )
-        DotIcon(DotIcons.EXTERNAL, 16.dp, c.text3)
-    }
-}
 
 /**
  * 一覧のカードと同じ寸法。カードのどこを押しても、オン／オフが切り替わる（右のスイッチは見せるだけ）。
@@ -143,7 +117,10 @@ private fun AppCueCard(targets: List<AppCueTarget>, s: AppSettings, geo: Geo, en
             .clip(shape)
             .background(c.surface)
             .border(1.dp, c.border, shape)
-            .tap("$label のアプリ連動", Role.Switch, enabled = usageAccess, state = on) { onChange(!on) }
+            .tap(
+                "$label のアプリ連動", Role.Switch, enabled = usageAccess, state = on,
+                stateText = if (usageAccess) null else "使用状況へのアクセスが必要です",
+            ) { onChange(!on) }
             .padding(start = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),

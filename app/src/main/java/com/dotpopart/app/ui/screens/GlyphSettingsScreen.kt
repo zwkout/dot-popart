@@ -39,6 +39,7 @@ import com.dotpopart.app.ui.theme.LocalDot
 @Composable
 fun GlyphSettingsScreen(
     s: AppSettings,
+    lit: Boolean,
     batteryExempt: Boolean,
     bottomInset: Dp,
     onOpenGlyphSettings: () -> Unit,
@@ -53,7 +54,12 @@ fun GlyphSettingsScreen(
             SectionLabel("Glyphインターフェース")
             SystemLinkCard(
                 "Glyphインターフェース設定を開く",
-                if (DeviceInfo.aodOnly) "「常に表示」で Dot=PopArt を選ぶ" else "Glyph Toys に Dot=PopArt を追加",
+                when {
+                    !DeviceInfo.aodOnly -> "Glyph Toys に Dot=PopArt を追加"
+                    lit -> "「常に表示」で Dot=PopArt を選ぶ"
+                    // アプリを更新した直後は、選んであっても、画面をつけ直すまで出ない
+                    else -> "「常に表示」で Dot=PopArt を選ぶ。選んであれば、画面を消してつけ直す"
+                },
                 onOpenGlyphSettings,
             )
         }
@@ -61,7 +67,7 @@ fun GlyphSettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionLabel("電池の最適化")
             SystemLinkCard(
-                "電池の最適化の設定を開く",
+                if (batteryExempt) "電池の最適化の設定を開く" else "最適化の対象外にする",
                 if (batteryExempt) "最適化から外してあります" else "最適化から外すのがおすすめ",
                 onRequestBatteryExempt,
             )
@@ -87,7 +93,7 @@ private fun SystemLinkCard(label: String, hint: String, onClick: () -> Unit) {
     val c = LocalDot.current
     DotCard(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().tap(label, onClick = onClick).padding(16.dp),
+            Modifier.fillMaxWidth().tap(label, stateText = hint, clickLabel = "システムの画面を開く", onClick = onClick).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -106,7 +112,7 @@ fun LinkRow(label: String, external: Boolean, divider: Boolean, onClick: () -> U
     val c = LocalDot.current
     Column {
         Row(
-            Modifier.fillMaxWidth().tap(label, onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp),
+            Modifier.fillMaxWidth().tap(label, clickLabel = if (external) "ブラウザで開く" else null, onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(label, Modifier.weight(1f), style = TextStyle(fontFamily = DotFonts.sans, fontSize = 14.sp), color = c.text)

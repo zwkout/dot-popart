@@ -1,5 +1,6 @@
 package com.dotpopart.app.ui.screens
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,8 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,6 +36,7 @@ import com.dotpopart.app.ui.theme.LocalDot
 @Composable
 fun Header(home: Boolean, title: String, leds: Int, onMenu: () -> Unit, onTitleTap: () -> Unit) {
     val c = LocalDot.current
+    val titleTap by rememberUpdatedState(onTitleTap)
     Column {
         Row(
             Modifier.fillMaxWidth().height(64.dp).padding(start = 8.dp, end = 16.dp),
@@ -43,12 +50,13 @@ fun Header(home: Boolean, title: String, leds: Int, onMenu: () -> Unit, onTitleT
                 if (home) {
                     Text(
                         "Dot=PopArt",
-                        Modifier.tap(onClick = onTitleTap),
+                        // 隠し操作なので、読み上げではボタンにしない
+                        Modifier.semantics { heading() }.pointerInput(Unit) { detectTapGestures { titleTap() } },
                         style = TextStyle(fontFamily = DotFonts.doto, fontWeight = FontWeight.Black, fontSize = 26.sp, letterSpacing = 0.01.em()),
                         color = c.text,
                     )
                 } else {
-                    Text(title, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Bold, fontSize = 16.sp), color = c.text)
+                    Text(title, Modifier.semantics { heading() }, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Bold, fontSize = 16.sp), color = c.text)
                 }
             }
             if (home) {

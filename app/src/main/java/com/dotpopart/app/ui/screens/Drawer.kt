@@ -2,6 +2,7 @@ package com.dotpopart.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -21,7 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -62,6 +67,7 @@ private val MENU = listOf(
 fun Drawer(
     s: AppSettings,
     screen: Screen,
+    lit: Boolean,
     geo: Geo,
     engine: PreviewEngine,
     topInset: Dp,
@@ -79,7 +85,7 @@ fun Drawer(
             .clip(shape)
             .background(c.panel)
             .border(1.dp, c.border, shape)
-            .tap(onClick = {})
+            .pointerInput(Unit) { detectTapGestures { } } // メニューの中のタップを暗幕に通さない
             .padding(start = 12.dp, end = 12.dp, top = 12.dp + topInset, bottom = 20.dp + bottomInset),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -93,7 +99,7 @@ fun Drawer(
             }
         }
 
-        // NOW ON MATRIX：点灯中のおもちゃ
+        // NOW ON MATRIX：点灯中のおもちゃ。背面に出ていないときは、そうと分かるようにする
         val active = ToyCatalog[s.activeToy] ?: ToyCatalog.default
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(20.dp)).padding(14.dp),
@@ -104,8 +110,8 @@ fun Drawer(
             MatrixWindow(frame, geo, engine, 64.dp, 54.dp, 1f, 0.4f, 3f, s.brightness)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(7.dp).background(c.accent, CircleShape))
-                    Text("NOW ON MATRIX", style = TextStyle(fontFamily = DotFonts.mono, fontSize = 10.sp, letterSpacing = 0.1.em()), color = c.text3)
+                    Box(Modifier.size(7.dp).background(if (lit) c.accent else c.offKnob, CircleShape))
+                    Text(if (lit) "NOW ON MATRIX" else "NOT ON MATRIX", style = TextStyle(fontFamily = DotFonts.mono, fontSize = 10.sp, letterSpacing = 0.1.em()), color = c.text3)
                 }
                 Text(active.en, style = TextStyle(fontFamily = DotFonts.doto, fontWeight = FontWeight.Black, fontSize = 22.sp, lineHeight = 22.sp), color = c.text)
             }
@@ -121,6 +127,7 @@ fun Drawer(
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (sel) c.selRow else Color.Transparent)
                         .tap(m.label) { onGo(m.screen) }
+                        .semantics { selected = sel }
                         .padding(end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -136,7 +143,7 @@ fun Drawer(
 
         // テーマは月（ダーク）と太陽（ライト）のアイコンだけで選ぶ
         Row(
-            Modifier.fillMaxWidth().background(c.track, RoundedCornerShape(14.dp)).padding(4.dp),
+            Modifier.fillMaxWidth().selectableGroup().background(c.track, RoundedCornerShape(14.dp)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for ((light, icon, label) in listOf(Triple(false, DotIcons.MOON, "ダークモード"), Triple(true, DotIcons.SUN, "ライトモード"))) {
@@ -144,7 +151,7 @@ fun Drawer(
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        .height(44.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (sel) c.inv else Color.Transparent)
                         .tap(label, Role.RadioButton, state = sel) { onLight(light) },

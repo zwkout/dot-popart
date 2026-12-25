@@ -48,7 +48,7 @@ data class DotColors(
         val Dark = DotColors(
             bg = Color(0xFF0A0A0A), surface = Color(0xFF141414), track = Color(0xFF1A1A1A), sheet = Color(0xFF111111),
             panel = Color(0xFF101010), border = Color(0xFF242424), border2 = Color(0xFF3A3A3A), hair = Color(0xFF1F1F1F),
-            text = Color(0xFFEDEDED), text2 = Color(0xFFD6D6D6), text3 = Color(0xFF9A9A9A), text4 = Color(0xFF7A7A7A),
+            text = Color(0xFFEDEDED), text2 = Color(0xFFD6D6D6), text3 = Color(0xFF9A9A9A), text4 = Color(0xFF888888),
             chevron = Color(0xFF6A6A6A), inv = Color(0xFFF2F2F2), invText = Color(0xFF0A0A0A), accent = Color(0xFFE5372B),
             scrim = Color(0x9E000000), bezel = Color(0xFF050505), bezelBorder = Color(0xFF222222), selRow = Color(0xFF1D1D1D),
             offKnob = Color(0xFF8A8A8A), light = false,
@@ -56,8 +56,8 @@ data class DotColors(
         val Light = DotColors(
             bg = Color(0xFFEEEBE5), surface = Color(0xFFF8F6F1), track = Color(0xFFE4E0D7), sheet = Color(0xFFF8F6F1),
             panel = Color(0xFFF6F3ED), border = Color(0xFFDCD7CC), border2 = Color(0xFFC7C0B3), hair = Color(0xFFDCD7CC),
-            text = Color(0xFF181715), text2 = Color(0xFF34312C), text3 = Color(0xFF645F56), text4 = Color(0xFF7C766B),
-            chevron = Color(0xFF9B958A), inv = Color(0xFF181715), invText = Color(0xFFF8F6F1), accent = Color(0xFFD4372C),
+            text = Color(0xFF181715), text2 = Color(0xFF34312C), text3 = Color(0xFF645F56), text4 = Color(0xFF68625A),
+            chevron = Color(0xFF807A6F), inv = Color(0xFF181715), invText = Color(0xFFF8F6F1), accent = Color(0xFFD4372C),
             scrim = Color(0x5228221A), bezel = Color(0xFF161513), bezelBorder = Color(0xFF2A2824), selRow = Color(0xFFE9E5DC),
             offKnob = Color(0xFFFFFFFF), light = true,
         )
@@ -96,6 +96,9 @@ object DotMotion {
     const val SCREEN_MOVE_MS = 300
     const val THEME_MS = 300
     const val KNOB_MS = 200
+    /** 押したときに薄くなる・離して戻る。 */
+    const val PRESS_MS = 50
+    const val RELEASE_MS = 160
     /** アプリを起動して最初に画面を出すときのフェードイン。 */
     const val START_FADE_MS = 400
 }

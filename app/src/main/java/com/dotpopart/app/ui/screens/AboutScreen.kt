@@ -102,7 +102,7 @@ fun LicensesScreen(bottomInset: Dp) {
         for (l in LICENSES) {
             var open by remember { mutableStateOf(false) }
             DotCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.tap(l.name, enabled = l.file != null) { open = !open }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.tap("${l.name}、${l.kind}", enabled = l.file != null, stateText = if (l.file == null) null else if (open) "開いています" else "閉じています") { open = !open }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(l.name, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Bold, fontSize = 14.sp), color = c.text)
                     Text("${l.holder} · ${l.kind}", style = TextStyle(fontFamily = DotFonts.sans, fontSize = 12.sp), color = c.text3)
                     if (l.file != null) {
