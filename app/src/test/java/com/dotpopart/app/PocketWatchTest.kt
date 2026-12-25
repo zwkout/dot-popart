@@ -15,29 +15,30 @@ class PocketWatchTest {
     }
 
     @Test
-    fun settlesAfterThreeSecondsAndLeavesAtOnce() {
+    fun settlesAfterTenSecondsAndLeavesAtOnce() {
         assertFalse(at(10_000))
-        assertFalse(at(12_900))
-        assertTrue(at(13_000))
-        assertFalse(at(13_100, near = false))
+        assertFalse(at(14_600)) // 手に持って伏せるまでにふさがる長さ（実機で 4.6 秒）
+        assertFalse(at(19_900))
+        assertTrue(at(20_000))
+        assertFalse(at(20_100, near = false))
         // 出し入れしたら数え直す
-        assertFalse(at(13_200))
-        assertFalse(at(16_100))
-        assertTrue(at(16_200))
+        assertFalse(at(20_200))
+        assertFalse(at(30_100))
+        assertTrue(at(30_200))
     }
 
     /** 画面がついている・伏せている・通話中は、ふさがっていてもポケットとみなさない。 */
     @Test
     fun coveredButVisibleIsNotAPocket() {
         at(10_000)
-        assertTrue(at(13_000))
-        assertFalse(at(13_100, screenOn = true))
-        at(20_000)
-        assertTrue(at(23_000))
-        assertFalse(at(23_100, faceDown = true))
+        assertTrue(at(20_000))
+        assertFalse(at(20_100, screenOn = true))
         at(30_000)
-        assertTrue(at(33_000))
-        assertFalse(at(33_100, inCall = true))
-        assertFalse(at(40_000, inCall = true))
+        assertTrue(at(40_000))
+        assertFalse(at(40_100, faceDown = true))
+        at(50_000)
+        assertTrue(at(60_000))
+        assertFalse(at(60_100, inCall = true))
+        assertFalse(at(80_000, inCall = true))
     }
 }

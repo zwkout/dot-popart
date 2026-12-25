@@ -25,7 +25,10 @@ internal class PocketWatch {
     }
 
     private companion object {
-        /** 手で一瞬ふさいだだけでは止めない。 */
-        const val SETTLE_MS = 3000L
+        /**
+         * 手でふさいだだけでは止めない。3秒にしていたら、手に持って伏せるまでの間に4秒ほどふさがり、
+         * 見えている背面が1秒あまり消えた（(4a) Pro で確かめた）。
+         */
+        const val SETTLE_MS = 10_000L
     }
 }
