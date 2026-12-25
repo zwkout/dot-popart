@@ -49,7 +49,7 @@ class InputHub(context: Context) : SensorEventListener {
     @Volatile var charging = false
         private set
 
-    /** 近接センサー。CPU が眠っていても、離れたときに起こしてくれるものだけを使う（ポケットから出したらすぐ描くため）。 */
+    /** 近接センサー。CPU が眠っていても、離れたときに起こしてくれるものだけを使う（ポケットの中にいる間だけ読む）。 */
     private val nearSensor: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.takeIf { it.isWakeUpSensor }
 
     /** 近接センサーがふさがっているか（読んでいない間は false）。 */
