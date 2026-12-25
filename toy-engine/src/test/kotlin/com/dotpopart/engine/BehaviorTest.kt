@@ -14,6 +14,7 @@ import kotlin.random.Random
 class BehaviorTest {
     private val zone = ZoneId.of("Asia/Tokyo")
     private val g13 = Geo.PHONE_4A_PRO
+    private val geos = listOf(Geo.PHONE_4A_PRO, Geo.PHONE_3)
 
     private fun at(h: Int, m: Int = 0, day: Int = 24) =
         ZonedDateTime.of(2026, 9, day, h, m, 0, 0, zone).toInstant().toEpochMilli()
@@ -66,42 +67,53 @@ class BehaviorTest {
     /** #10：「今日の残り時間」は毎分減り、0時に注ぎ直して満杯に戻る。 */
     @Test
     fun sandRemainingTimeDrainsAndRefills() {
-        val inputs = Inputs(epochMillis = at(18), zone = zone, gravityY = 9.8f)
-        val r = runner("sand", inputs, mapOf("mode" to 1f))
-        fun grains() = frame(r).count { it > 0f }
-        val atSix = grains()
-        assertEquals(Math.round(g13.ledCount * 0.25).toInt(), atSix)
-        // 23:50 まで進めると、残りは約 0.7%
-        for (m in 0 until 350) {
-            inputs.epochMillis = at(18) + m * 60_000L
-            r.advance(0.1)
+        for (geo in geos) {
+            val inputs = Inputs(epochMillis = at(18), zone = zone, gravityY = 9.8f)
+            val r = runner("sand", inputs, mapOf("mode" to 1f), geo)
+            fun grains() = frame(r).count { it > 0f }
+            fun left(minutes: Int) = Math.round(geo.ledCount * minutes / 1440.0).toInt()
+            assertEquals("n=${geo.n}", left(6 * 60), grains())
+            // 23:49 まで進めると、残りは約 0.8%
+            for (m in 0 until 350) {
+                inputs.epochMillis = at(18) + m * 60_000L
+                r.advance(0.1)
+            }
+            assertEquals("n=${geo.n}", left(11), grains())
+            // 0時を過ぎると、上から1ステップに1粒ずつ降り注いで満杯に近づく
+            inputs.epochMillis = at(0, 0, day = 25) + 500
+            repeat(200) { r.advance(0.1) }
+            assertTrue("n=${geo.n} grains=${grains()}", grains() >= geo.ledCount - 2)
         }
-        assertTrue(grains() <= 2)
-        // 0時を過ぎると、上から降り注いで満杯に近づく
-        inputs.epochMillis = at(0, 0, day = 25) + 500
-        repeat(200) { r.advance(0.1) }
-        assertTrue("grains=${grains()}", grains() >= g13.ledCount - 2)
     }
 
-    /** #7：挿すと種から今の充電量の高さまで伸び、抜くと約1.4秒でしおれて種に戻る。 */
+    /**
+     * #7：挿すと種から今の充電量の高さまで伸び、抜くと約1.4秒でしおれて種に戻る。
+     * 茎の高さは最大で (4a) Pro が7マス、Phone (3) が13マス。
+     */
     @Test
     fun sproutFollowsChargeLevel() {
-        val inputs = Inputs(batteryLevel = 80, charging = false)
-        val r = runner("sprout", inputs)
-        r.advance(0.1)
-        fun stem() = (0 until g13.n).count { y -> frame(r)[g13.idx(6, y)] >= 0.7f }
-        assertEquals(0, stem()) // 種だけ（0.3）
-        inputs.charging = true
-        repeat(3) { r.advance(0.1) }
-        val early = stem()
-        repeat(80) { r.advance(0.1) }
-        val grown = stem()
-        assertTrue("early=$early grown=$grown", grown > early)
-        // 80% の高さ：floor(0.8 × 6.99) = 5 → 茎は6マス（光の粒を含む）
-        assertEquals(6, grown)
-        inputs.charging = false
-        repeat(16) { r.advance(0.1) }
-        assertEquals(0, stem())
+        // 80% の高さ：floor(0.8 × 6.99) = 5、floor(0.8 × 12.99) = 10 → 茎は6マスと11マス（光の粒を含む）
+        for ((geo, expected) in listOf(g13 to 6, Geo.PHONE_3 to 11)) {
+            val inputs = Inputs(batteryLevel = 80, charging = false)
+            val r = runner("sprout", inputs, geo = geo)
+            r.advance(0.1)
+            fun stem() = (0 until geo.n).count { y -> frame(r)[geo.idx(geo.n / 2, y)] >= 0.7f }
+            assertEquals(0, stem()) // 種だけ（0.3）
+            inputs.charging = true
+            repeat(3) { r.advance(0.1) }
+            val early = stem()
+            repeat(80) { r.advance(0.1) }
+            val grown = stem()
+            assertTrue("n=${geo.n} early=$early grown=$grown", grown > early)
+            assertEquals("n=${geo.n}", expected, grown)
+            inputs.charging = false
+            repeat(12) { r.advance(0.1) }
+            val base = geo.idx(geo.n / 2, geo.n - (if (geo.big) 5 else 3))
+            assertTrue("n=${geo.n}", frame(r)[base] != 0.3f) // まだしおれている途中
+            repeat(4) { r.advance(0.1) }
+            assertEquals(0, stem())
+            assertEquals("n=${geo.n}", 0.3f, frame(r)[base])
+        }
     }
 
     @Test
@@ -166,21 +178,30 @@ class BehaviorTest {
     }
 
     /**
-     * DODGE：左右の傾きでレーンが決まる（プレイヤーの先頭は下から3段目、1ステップに1マス横へ）。
-     * 最初の車がプレイヤーの段に届くのは13ステップ目なので、それまでに確かめる（9ステップ/秒）。
+     * DODGE：左右の傾きでレーンが決まる。プレイヤーは1ステップに1マス（Phone (3) では2マス）ずつ横へ動く。
+     * 最初の車がプレイヤーの段に届くのは、(4a) Pro が13ステップ目、Phone (3) が20ステップ目なので、それまでに確かめる。
      */
     @Test
     fun dodgeFollowsTilt() {
-        val inputs = Inputs(gravityX = 5f)
-        val r = runner("dodge", inputs)
-        repeat(4) { r.advance(0.1) } // 3ステップ：中央（x=6）から右（x=9）へ
-        assertEquals(1f, frame(r)[g13.idx(9, 10)])
-        inputs.gravityX = -5f
-        repeat(7) { r.advance(0.1) } // 計9ステップ：左（x=3）へ
-        assertEquals(1f, frame(r)[g13.idx(3, 10)])
-        inputs.gravityX = 0f
-        repeat(3) { r.advance(0.1) } // 計12ステップ：中央へ
-        assertEquals(1f, frame(r)[g13.idx(6, 10)])
+        // レーンの中心は x = 3, 6, 9 と C−7, C, C+7（C = 12）。先頭は下から3段目と8段目
+        class Case(val geo: Geo, val lanes: List<Int>, val y: Int, val xs: List<Int>)
+        val cases = listOf(
+            // 中央から右へ、右から左へ、左から中央へ
+            Case(g13, listOf(3, 6, 9), 10, listOf(7, 8, 9, 8, 7, 6, 5, 4, 3, 4, 5, 6)),
+            Case(Geo.PHONE_3, listOf(5, 12, 19), 17, listOf(14, 16, 18, 19, 17, 15, 13, 11, 9, 7, 5, 7, 9, 11, 12)),
+        )
+        for (c in cases) {
+            val inputs = Inputs(gravityX = 5f)
+            val r = runner("dodge", inputs, geo = c.geo)
+            val row = { frame(r).let { f -> (0 until c.geo.n).filter { x -> f[c.geo.idx(x, c.y)] == 1f } } }
+            assertEquals(listOf(c.lanes[1]), row())
+            for ((k, x) in c.xs.withIndex()) {
+                r.toy.step()
+                assertEquals("n=${c.geo.n} step=${k + 1}", listOf(x), row())
+                if (x == c.lanes[2]) inputs.gravityX = -5f
+                if (x == c.lanes[0]) inputs.gravityX = 0f
+            }
+        }
     }
 
     /** MERGE：傾けたら1回だけ寄せる。傾けたままでは次に進まず、水平に戻してから傾けると次に寄せる。 */
@@ -202,25 +223,45 @@ class BehaviorTest {
         assertTrue(frame(r).toList() != moved)
     }
 
-    /** #19：秒リングは秒の変わり目でだけ進み、1分でちょうど一周する（(4a) Pro は28マス、ほぼ2秒に1マス）。 */
+    /**
+     * #19：秒リングは秒の変わり目でだけ進み、1分でちょうど一周する。0秒で先頭の1マス、59秒で全部が点く。
+     * (4a) Pro は28マスでほぼ2秒に1マス、Phone (3) は104マスで毎秒1〜2マス。
+     */
     @Test
     fun clockRingStepsOnSecondBoundaries() {
-        val inputs = Inputs(epochMillis = at(10), zone = zone)
-        val r = runner("clock", inputs)
-        val center = g13.idx(6, 6)
-        fun ringLit() = frame(r).let { f -> f.indices.count { it != center && f[it] > 0f && f[it] < 0.99f } }
-        val counts = (0 until 60).map { s ->
-            inputs.epochMillis = at(10) + s * 1000L + 100
-            val a = ringLit()
-            inputs.epochMillis = at(10) + s * 1000L + 900
-            assertEquals("${s}s", a, ringLit()) // 1秒の途中では変わらない
-            a
+        for ((geo, cells) in listOf(g13 to 28, Geo.PHONE_3 to 104)) {
+            val inputs = Inputs(epochMillis = at(10), zone = zone)
+            val r = runner("clock", inputs, geo = geo)
+            val center = geo.idx(geo.n / 2, geo.n / 2)
+            fun ring() = frame(r).let { f -> f.indices.filter { it != center && f[it] > 0f && f[it] < 0.99f } }
+            val lit = (0 until 60).map { s ->
+                inputs.epochMillis = at(10) + s * 1000L + 100
+                val a = ring()
+                inputs.epochMillis = at(10) + s * 1000L + 900
+                assertEquals("n=${geo.n} ${s}s", a, ring()) // 1秒の途中では変わらない
+                a
+            }
+            val counts = lit.map { it.size }
+            assertEquals("n=${geo.n}", 1, counts.first())
+            assertEquals("n=${geo.n}", cells, counts.last())
+            for ((s, pair) in lit.zipWithNext().withIndex()) assertTrue("n=${geo.n} ${s}s", pair.second.containsAll(pair.first))
+            val added = counts.zipWithNext { a, b -> b - a }
+            if (geo.big) {
+                assertTrue("$added", added.all { it in 1..2 })
+            } else {
+                // 28マスを60秒に均等に：進む間隔は2秒か3秒
+                assertTrue("$added", added.all { it in 0..1 })
+                val steps = added.indices.filter { added[it] > 0 }
+                assertTrue("$steps", steps.zipWithNext().all { (a, b) -> b - a in 2..3 })
+            }
+            // 12時から時計回り：15秒・30秒・45秒の先端（0.45）は、3時・6時・9時のそば（0.1 rad は約1マス）
+            for (q in 1..3) {
+                inputs.epochMillis = at(10) + q * 15_000L
+                val tip = frame(r).let { f -> f.indices.single { it != center && f[it] == 0.45f } }
+                val angle = geo.clockAngle((tip % geo.n).toDouble(), (tip / geo.n).toDouble())
+                assertEquals("n=${geo.n} ${q * 15}s", q * Math.PI / 2, angle, if (geo.big) 0.1 else 0.25)
+            }
         }
-        assertEquals(1, counts.first())
-        assertTrue(counts.zipWithNext().all { (a, b) -> b - a in 0..1 })
-        // 28マスを60秒に均等に：進む間隔は2秒か3秒
-        val steps = counts.indices.filter { it > 0 && counts[it] != counts[it - 1] }
-        assertTrue(steps.zipWithNext().all { (a, b) -> b - a in 2..3 })
     }
 
     /**

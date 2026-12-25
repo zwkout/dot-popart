@@ -59,8 +59,9 @@ class ClockToy(ctx: ToyContext) : Toy(ctx) {
         val setting = params["ring"] / 100.0
         val level = if (setting <= 0.0) 0.0 else 0.14 + 0.21 * setting
         if (level > 0) {
-            // 0秒で先頭の1マス、59秒で全部。いちばん新しいマス（先端）は主な帯で光らせる
-            val lit = minOf(ring.size, sec * ring.size / 60 + 1)
+            // 0秒で先頭の1マス、59秒で全部。いちばん新しいマス（先端）は主な帯で光らせる。
+            // 60マスより多い Phone (3) では、ただ切り捨てると59秒でも最後の1マスが残るので、そのぶんを足してから割る
+            val lit = minOf(ring.size, (sec * ring.size + maxOf(0, ring.size - 60)) / 60 + 1)
             for (k in 0 until lit) out[ring[k]] = (if (k == lit - 1) TIP else level).toFloat()
         }
         for (y in 0 until n) for (x in 0 until n) {
