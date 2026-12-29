@@ -5,11 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -100,22 +103,23 @@ private fun ToyCard(def: ToyDef, s: AppSettings, lit: Boolean, geo: Geo, engine:
     Row(
         Modifier
             .fillMaxWidth()
-            .height(96.dp)
+            .heightIn(min = 96.dp)
             .background(c.surface, shape)
             .border(1.dp, c.border, shape)
             .tap(def.en, stateText = state, clickLabel = "設定を開く", onClick = onClick)
-            .padding(start = 12.dp, end = 16.dp),
+            .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        MatrixWindow(frame, geo, engine, 72.dp, 60.dp, 1.3f, 0.5f, 3f, s.brightness)
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
+        MatrixWindow(frame, geo, engine, 72.dp, 60.dp, 1.3f, 0.5f, 3f, s.brightness, border = false)
+        // 文字を大きくする設定で収まらないときは、名前を 20sp まで縮め、印を下の段へ回す
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            BasicText(
                 def.en,
-                style = TextStyle(fontFamily = DotFonts.doto, fontWeight = FontWeight.Black, fontSize = 26.sp, letterSpacing = 0.03.em()),
-                color = c.text,
+                style = TextStyle(fontFamily = DotFonts.doto, fontWeight = FontWeight.Black, fontSize = 26.sp, letterSpacing = 0.03.em(), color = c.text),
                 maxLines = 1,
                 softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = 26.sp, stepSize = 1.sp),
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (on) OnBadge()

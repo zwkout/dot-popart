@@ -86,6 +86,8 @@ object DotIcons {
 
     const val MENU = "M3 6h14M3 12h12M3 18h14"
     const val CHEVRON = "M9 5l7 7-7 7"
+    const val DOWN = "M5 9l7 7 7-7"
+    const val UP = "M5 15l7-7 7 7"
     const val ROTATE = "M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"
     const val CLOSE = "M6 6l12 12M18 6L6 18"
     const val CHECK = "M5 12.5l4.5 4.5L19 7.5"
@@ -167,9 +169,9 @@ fun Modifier.tap(
         .then(if (stateText != null) Modifier.semantics { stateDescription = stateText } else Modifier)
 }
 
-/** 52×32 のスイッチ。つまみは 200ms で動く。[onChange] が null なら見せるだけ（押すのは外側のカード）。 */
+/** 52×32 のスイッチ。つまみは 200ms で動く。見せるだけで、押すのは外側のカード。 */
 @Composable
-fun DotSwitch(on: Boolean, label: String, enabled: Boolean = true, onChange: ((Boolean) -> Unit)?) {
+fun DotSwitch(on: Boolean) {
     val c = LocalDot.current
     val track by animateColorAsState(if (on) c.inv else c.border2, tween(DotMotion.KNOB_MS), label = "track")
     val knob by animateColorAsState(if (on) c.invText else c.offKnob, tween(DotMotion.KNOB_MS), label = "knob")
@@ -179,7 +181,6 @@ fun DotSwitch(on: Boolean, label: String, enabled: Boolean = true, onChange: ((B
             .size(52.dp, 32.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(track)
-            .then(if (onChange != null) Modifier.tap(label, Role.Switch, enabled, state = on) { onChange(!on) } else Modifier)
             .padding(4.dp),
         contentAlignment = Alignment.CenterStart,
     ) {

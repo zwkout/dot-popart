@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dotpopart.app.data.AppSettings
-import com.dotpopart.app.device.DeviceInfo
 import com.dotpopart.app.ui.PreviewEngine
 import com.dotpopart.app.ui.components.DotIcon
 import com.dotpopart.app.ui.components.DotIcons
@@ -90,27 +89,25 @@ fun Drawer(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Dot=PopArt", style = TextStyle(fontFamily = DotFonts.doto, fontWeight = FontWeight.Black, fontSize = 28.sp, lineHeight = 28.sp, letterSpacing = 0.01.em()), color = c.text)
-                Text("GLYPH TOYS · ${DeviceInfo.displayName}", style = TextStyle(fontFamily = DotFonts.mono, fontSize = 10.sp, letterSpacing = 0.12.em()), color = c.text4)
-            }
+            Text("Dot=PopArt", Modifier.weight(1f), style = TextStyle(fontFamily = DotFonts.doto, fontWeight = FontWeight.Black, fontSize = 28.sp, lineHeight = 28.sp, letterSpacing = 0.01.em()), color = c.text)
             Box(Modifier.size(44.dp).clip(CircleShape).tap("メニューを閉じる", onClick = onClose), contentAlignment = Alignment.Center) {
                 DotIcon(DotIcons.CLOSE, 20.dp, c.text3)
             }
         }
 
-        // NOW ON MATRIX：点灯中のおもちゃ。背面に出ていないときは、そうと分かるようにする
+        // NOW ON MATRIX：点灯中のおもちゃ。背面に出ていないときは、そうと分かるようにする。押せないので、カードの面と線は付けない
         val active = ToyCatalog[s.activeToy] ?: ToyCatalog.default
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(20.dp)).padding(14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             val frame = engine.frame("L:${active.id}", active, s.paramsOf(active.id), geo)
-            MatrixWindow(frame, geo, engine, 64.dp, 54.dp, 1f, 0.4f, 3f, s.brightness)
+            MatrixWindow(frame, geo, engine, 64.dp, 54.dp, 1f, 0.4f, 3f, s.brightness, border = false)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(7.dp).background(if (lit) c.accent else c.offKnob, CircleShape))
+                    // 消えているときの点はライトモードで面に溶けるので、輪郭を付ける
+                    Box(Modifier.size(7.dp).background(if (lit) c.accent else c.offKnob, CircleShape).then(if (lit) Modifier else Modifier.border(1.dp, c.chevron, CircleShape)))
                     Text(if (lit) "NOW ON MATRIX" else "NOT ON MATRIX", style = TextStyle(fontFamily = DotFonts.mono, fontSize = 10.sp, letterSpacing = 0.1.em()), color = c.text3)
                 }
                 Text(active.en, style = TextStyle(fontFamily = DotFonts.doto, fontWeight = FontWeight.Black, fontSize = 22.sp, lineHeight = 22.sp), color = c.text)
@@ -128,11 +125,10 @@ fun Drawer(
                         .background(if (sel) c.selRow else Color.Transparent)
                         .tap(m.label) { onGo(m.screen) }
                         .semantics { selected = sel }
-                        .padding(end = 12.dp),
+                        .padding(start = 17.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Box(Modifier.size(3.dp, 24.dp).background(if (sel) c.accent else Color.Transparent, RoundedCornerShape(2.dp)))
                     DotIcon(m.icon, 20.dp, if (sel) c.text else c.text2, stroke = 1.8f)
                     Text(m.label, Modifier.weight(1f), style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Medium, fontSize = 14.sp), color = if (sel) c.text else c.text2)
                 }

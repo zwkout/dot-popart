@@ -20,6 +20,8 @@ import kotlin.math.sin
  *
  * シミュレーションの計算（[step]）は裏のスレッドで行い、描画側には出来上がったコマ（front）だけを渡す。
  * UI スレッドでは [publish] で front を差し替えて [version] を進めるだけにする。
+ *
+ * [still] の間は、設定シート（[SHEET]）のほかのプレビューを1コマで止める。
  */
 class PreviewEngine(val inputs: Inputs) {
     /** 1コマ進むたびに増える。描画側は描く段階（draw）でこれを読んで描き直す。 */
@@ -32,7 +34,14 @@ class PreviewEngine(val inputs: Inputs) {
      */
     @Volatile private var published = 0L
 
-    private class Entry(val sig: String, val runner: ToyRunner, size: Int, var lastUsed: Long) {
+    /** システムの「アニメーションを削除」がオンか。 */
+    @Volatile var still = false
+
+    private class Entry(val key: String, val id: String, val sig: String, val runner: ToyRunner, size: Int, var lastUsed: Long) {
+        /** 動かしたことがあるか。止めて見せるときは、始まりのコマだと何のおもちゃか分かりにくいので、少し進めてから止める。 */
+        var moved = false
+        /** 止めて見せたときの時刻（分）。時刻や残量を見せるものは、分が変わったら描き直す（古い値を見せ続けない）。 */
+        var stillMinute = 0L
         /** 裏のスレッドが書く。 */
         val back = FloatArray(size)
         /** 描画が読む。[publish] のときだけ書き換える。 */
@@ -46,14 +55,14 @@ class PreviewEngine(val inputs: Inputs) {
         val front = FloatArray(anim.geo.size)
         var time = 0.0
 
-        fun draw() {
+        fun draw(still: Boolean) {
             val a = anim
             // マップはセンサーを使わず、ゆっくり揺れる擬似の方位で見せる
             a.heading = (CUE_SWAY_DEG * sin(2 * PI * time / CUE_SWAY_S) + 360) % 360
-            if (!live) {
-                // USE の最初のコマを薄く止めて出す。USE が消灯のもの（映画）は、START の途中のコマを使う
+            if (!live || still) {
+                // USE の最初のコマを止めて出す（オフのものは薄く）。USE が消灯のもの（映画）は、START の途中のコマを使う
                 if (a.darkUse) a.start(CUE_DARK_P, back) else a.use(0.0, back)
-                for (i in back.indices) back[i] *= CUE_IDLE_DIM
+                if (!live) for (i in back.indices) back[i] *= CUE_IDLE_DIM
                 return
             }
             val t = time % (a.startSeconds + CUE_USE_S + a.endSeconds + CUE_OFF_S)
@@ -81,7 +90,7 @@ class PreviewEngine(val inputs: Inputs) {
                 return current.front
             }
             val runner = ToyRunner(def, geo, p, inputs, options = EngineOptions(demo = true))
-            val e = Entry(sig, runner, geo.size, published)
+            val e = Entry(key, def.id, sig, runner, geo.size, published)
             runner.draw(e.front)
             System.arraycopy(e.front, 0, e.back, 0, e.front.size)
             entries[key] = e
@@ -98,7 +107,7 @@ class PreviewEngine(val inputs: Inputs) {
                 return current.front
             }
             val e = CueEntry(anim(geo), live, published)
-            e.draw()
+            e.draw(still)
             System.arraycopy(e.back, 0, e.front, 0, e.front.size)
             cues[key] = e
             return e.front
@@ -128,14 +137,23 @@ class PreviewEngine(val inputs: Inputs) {
             entries.values.toList()
         }
         val cueList = synchronized(lock) { cues.values.toList() }
+        val still = still
+        val minute = inputs.epochMillis / 60_000
         for (e in cueList) {
-            e.time += dtSec
-            e.draw()
+            if (!still) e.time += dtSec
+            e.draw(still)
         }
         for (e in list) {
             val act = synchronized(lock) { e.pendingAct.also { e.pendingAct = false } }
             if (act) e.runner.toy.act()
-            e.runner.advance(dtSec)
+            if (still && e.key != SHEET) {
+                if (e.moved && (e.id !in LIVE_VALUES || e.stillMinute == minute)) continue
+                if (!e.moved) repeat(STILL_STEPS) { e.runner.advance(0.1) }
+                e.stillMinute = minute
+            } else {
+                e.runner.advance(dtSec)
+            }
+            e.moved = true
             e.runner.draw(e.back)
         }
     }
@@ -161,8 +179,17 @@ class PreviewEngine(val inputs: Inputs) {
         published++
         version++
     }
+
+    companion object {
+        /** 設定シートの大きなプレビューの名前。 */
+        const val SHEET = "S"
+    }
 }
 
+/** 止めて見せる前に進めておく長さ（0.1秒 × 60 = 6秒）。 */
+private const val STILL_STEPS = 60
+/** 今の時刻や残量を見せるおもちゃ。 */
+private val LIVE_VALUES = setOf("clock", "battery")
 private const val CUE_USE_S = 4.0
 private const val CUE_OFF_S = 1.0
 private const val CUE_IDLE_DIM = 0.35f

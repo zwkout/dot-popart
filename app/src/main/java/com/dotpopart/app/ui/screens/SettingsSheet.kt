@@ -125,12 +125,13 @@ fun SettingsSheet(
             ) { DotIcon(DotIcons.CHECK, 22.dp, c.invText, stroke = 2.4f) }
         }
 
-        val frame = engine.frame("S", def, draft.params, geo)
+        val frame = engine.frame(PreviewEngine.SHEET, def, draft.params, geo)
         Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp)) {
             MatrixWindow(frame, geo, engine, 236.dp, 208.dp, 4f, 1.8f, 10f, draft.brightness)
         }
 
-        Row(
+        val action = def.action
+        if (devTools || action != null) Row(
             Modifier.fillMaxWidth().heightIn(min = 40.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -142,20 +143,17 @@ fun SettingsSheet(
                 }
             }
             Spacer(Modifier.weight(1f))
-            val action = def.action
             if (action != null) {
-                Row(
+                Box(
                     Modifier
                         .clip(RoundedCornerShape(22.dp))
                         .background(c.surface)
                         .border(1.dp, c.border2, RoundedCornerShape(22.dp))
-                        .tap(action) { engine.act("S") }
+                        .tap(action) { engine.act(PreviewEngine.SHEET) }
                         .heightIn(min = 44.dp)
                         .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(6.dp).background(c.accent, CircleShape))
                     Text(action, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Medium, fontSize = 12.5.sp), color = c.text)
                 }
             }

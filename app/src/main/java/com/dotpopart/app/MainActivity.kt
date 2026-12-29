@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -125,6 +122,8 @@ class MainActivity : ComponentActivity() {
         batteryExempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         notificationAccess = NotificationCounter.isEnabled(this)
         usageAccess = AppCue.hasAccess(this)
+        // システムの「アニメーションを削除」。オンなら、一覧などのプレビューを止める
+        engine.still = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
 
     override fun onPause() {
@@ -164,7 +163,6 @@ class MainActivity : ComponentActivity() {
         var drawerOpen by rememberSaveable { mutableStateOf(false) }
         var draft by rememberSaveable(stateSaver = SheetDraft.Saver) { mutableStateOf<SheetDraft?>(null) }
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
-        var askNotifications by rememberSaveable { mutableStateOf(false) }
         var sheetMoving by remember { mutableStateOf(false) }
         var drawerMoving by remember { mutableStateOf(false) }
         // 開発用の表示（端末切り替え、プレビューの注記）の隠し操作：タイトルを10回続けてタップ。
@@ -322,7 +320,6 @@ class MainActivity : ComponentActivity() {
                             val brightness = d.brightness
                             (application as DotPopArtApp).scope.launch { repo.applyToy(d.def.id, params, brightness) }
                             sheetOpen = false
-                            if (d.def.id == "aquarium" && !notificationAccess) askNotifications = true
                         },
                     )
                 }
@@ -346,24 +343,6 @@ class MainActivity : ComponentActivity() {
                     onLight = { on -> scope.launch { repo.setTheme(if (on) ThemeMode.LIGHT else ThemeMode.DARK) } },
                 )
             }
-        }
-
-        if (askNotifications) {
-            AlertDialog(
-                onDismissRequest = { askNotifications = false },
-                title = { Text("通知へのアクセス") },
-                text = { Text("AQUARIUM は、通知が来るとエサが落ちてきます。通知が来たことだけを数え、中身は読みません。") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        askNotifications = false
-                        openNotificationAccess()
-                    }) { Text("設定を開く") }
-                },
-                dismissButton = { TextButton(onClick = { askNotifications = false }) { Text("あとで") } },
-                containerColor = c.sheet,
-                titleContentColor = c.text,
-                textContentColor = c.text2,
-            )
         }
     }
 

@@ -125,7 +125,7 @@ private fun AppCueCard(targets: List<AppCueTarget>, s: AppSettings, geo: Geo, en
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        MatrixWindow(frame, geo, engine, 72.dp, 60.dp, 1.3f, 0.5f, 3f, s.brightness)
+        MatrixWindow(frame, geo, engine, 72.dp, 60.dp, 1.3f, 0.5f, 3f, s.brightness, border = false)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             for (each in targets) {
                 // 収まらない名前（Flightradar24 など）は 20px まで縮める。2 行のカードは 20px から
@@ -140,7 +140,7 @@ private fun AppCueCard(targets: List<AppCueTarget>, s: AppSettings, geo: Geo, en
             }
         }
         Box(Modifier.alpha(if (usageAccess) 1f else 0.35f)) {
-            DotSwitch(on, "$label のアプリ連動", enabled = usageAccess, onChange = null)
+            DotSwitch(on)
         }
     }
 }

@@ -68,7 +68,7 @@ fun GlyphSettingsScreen(
             SectionLabel("電池の最適化")
             SystemLinkCard(
                 if (batteryExempt) "電池の最適化の設定を開く" else "最適化の対象外にする",
-                if (batteryExempt) "最適化から外してあります" else "最適化から外すのがおすすめ",
+                if (batteryExempt) "最適化から外してあります" else "画面が消えていても動きがなめらかになります",
                 onRequestBatteryExempt,
             )
         }
@@ -78,7 +78,7 @@ fun GlyphSettingsScreen(
                 SectionLabel("Glyphボタン")
                 DotCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CardTitle("Glyphボタンで操作")
+                        CardTitle("Glyphボタンの長押し")
                         Segmented(ButtonAction.entries.map { it.label }, s.buttonAction.ordinal) { onButtonAction(ButtonAction.entries[it]) }
                     }
                 }

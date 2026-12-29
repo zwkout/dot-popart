@@ -61,6 +61,40 @@ class PreviewEngineTest {
         assertNotSame(hiddenCue, cue("C:hidden"))
     }
 
+    /** 「アニメーションを削除」のとき、一覧などのプレビューは1コマで止まり、設定シートだけ動く。CLOCK は分が変わったら直す。 */
+    @Test
+    fun stillShowsOneFrameExceptTheSheet() {
+        val inputs = Inputs().apply { epochMillis = 0L }
+        val e = PreviewEngine(inputs).apply { still = true }
+        fun f(key: String, id: String) = e.frame(key, ToyCatalog[id]!!, emptyMap(), geo)
+        val list = f("L:pong", "pong")
+        val clock = f("L:clock", "clock")
+        val sheet = f(PreviewEngine.SHEET, "pong")
+        val movie = e.cueFrame("C:netflix", geo, live = true) { AppCueAnims.create("curtain_m", it) }
+        val start = list.toList()
+        fun run() = repeat(20) {
+            inputs.epochMillis += 100
+            e.step(0.1)
+            e.publish()
+            for (x in listOf(list, clock, sheet, movie)) e.touch(x)
+        }
+        run()
+        val shown = listOf(list.toList(), clock.toList(), movie.toList())
+        val sheetShown = sheet.toList()
+        assertTrue(shown[0] != start) // 始まりのコマではなく、少し進めたコマで止まる
+        assertTrue(movie.any { it > 0f }) // 使っている間は消灯のアプリも、何か見える
+        run()
+        assertEquals(shown, listOf(list.toList(), clock.toList(), movie.toList()))
+        assertTrue(sheet.toList() != sheetShown)
+        inputs.epochMillis += 60_000
+        run()
+        assertTrue(clock.toList() != shown[1])
+        assertEquals(shown[0], list.toList())
+        e.still = false
+        run()
+        assertTrue(list.toList() != shown[0])
+    }
+
     /** スクロール中とシート・メニューを動かしている間は描き直しを止め、両方が終わったら動き出す。 */
     @Test
     fun redrawPausesWhileMoving() {

@@ -3,6 +3,7 @@ package com.dotpopart.app.ui.screens
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -74,7 +75,6 @@ fun AboutScreen(
                 LinkRow("Glyph Toys Playground", external = true, divider = false) { onOpenUrl(AboutLinks.playground(DeviceInfo.geo.big)) }
             }
         }
-        Text("PHONE (3) · PHONE (4a) PRO", Modifier.padding(top = 8.dp), style = TextStyle(fontFamily = DotFonts.mono, fontSize = 10.sp, letterSpacing = 0.1.em()), color = c.text4)
     }
 }
 
@@ -103,20 +103,19 @@ fun LicensesScreen(bottomInset: Dp) {
             var open by remember { mutableStateOf(false) }
             DotCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.tap("${l.name}、${l.kind}", enabled = l.file != null, stateText = if (l.file == null) null else if (open) "開いています" else "閉じています") { open = !open }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(l.name, style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Bold, fontSize = 14.sp), color = c.text)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(l.name, Modifier.weight(1f), style = TextStyle(fontFamily = DotFonts.sans, fontWeight = FontWeight.Bold, fontSize = 14.sp), color = c.text)
+                        if (l.file != null) DotIcon(if (open) DotIcons.UP else DotIcons.DOWN, 16.dp, c.chevron)
+                    }
                     Text("${l.holder} · ${l.kind}", style = TextStyle(fontFamily = DotFonts.sans, fontSize = 12.sp), color = c.text3)
-                    if (l.file != null) {
-                        if (open) {
-                            val text = remember(l.file) { readAsset(context, "licenses/${l.file}") }
-                            Text(
-                                text,
-                                Modifier.padding(top = 8.dp),
-                                style = TextStyle(fontFamily = DotFonts.mono, fontSize = 10.sp, lineHeight = 15.sp),
-                                color = c.text2,
-                            )
-                        } else {
-                            DotIcon(DotIcons.CHEVRON, 14.dp, c.chevron, modifier = Modifier.align(Alignment.End))
-                        }
+                    if (l.file != null && open) {
+                        val text = remember(l.file) { readAsset(context, "licenses/${l.file}") }
+                        Text(
+                            text,
+                            Modifier.padding(top = 8.dp),
+                            style = TextStyle(fontFamily = DotFonts.mono, fontSize = 10.sp, lineHeight = 15.sp),
+                            color = c.text2,
+                        )
                     }
                 }
             }

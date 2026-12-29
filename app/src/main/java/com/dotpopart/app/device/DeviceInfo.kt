@@ -29,8 +29,6 @@ object DeviceInfo {
 
     val glyphDevice: String get() = if (matrixLength == 25) Glyph.DEVICE_23112 else Glyph.DEVICE_25111p
 
-    val displayName: String get() = if (matrixLength == 25) "PHONE (3)" else "PHONE (4a) PRO"
-
     fun init(context: Context) {
         val prefs = context.getSharedPreferences("device", Context.MODE_PRIVATE)
         val cached = prefs.getInt("matrixLength", 0)

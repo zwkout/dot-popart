@@ -92,7 +92,7 @@ fun RotationScreen(
             DotCard(Modifier.fillMaxWidth().padding(bottom = 20.dp), radius = 20.dp) {
                 Row(Modifier.tap("ローテーション", Role.Switch, state = on) { onEnabled(!on) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CardTitle("ローテーション", Modifier.weight(1f), titleSize = 15f, bold = true)
-                    DotSwitch(on, "ローテーション", onChange = null)
+                    DotSwitch(on)
                 }
             }
         }
